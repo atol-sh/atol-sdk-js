@@ -140,13 +140,16 @@ jobs:
 
           pack_json="$(node "$NPM_CLI" pack --ignore-scripts --json)"
           PACK_JSON="$pack_json" node <<'NODE'
+          const { spawnSync } = require("node:child_process");
           const { createHash } = require("node:crypto");
           const {
             appendFileSync,
             lstatSync,
             readFileSync,
+            writeFileSync,
           } = require("node:fs");
           const { basename } = require("node:path");
+          const { gunzipSync } = require("node:zlib");
 
           const report = JSON.parse(process.env.PACK_JSON ?? "");
           const isObject = (value) =>
@@ -210,11 +213,45 @@ jobs:
             throw new Error("release tarball must not contain bundled dependencies");
           }
 
-          const integrity =
+          const archive = readFileSync(filename);
+          const packedIntegrity =
             "sha512-" +
-            createHash("sha512").update(readFileSync(filename)).digest("base64");
-          if (entry.integrity !== integrity) {
+            createHash("sha512").update(archive).digest("base64");
+          if (entry.integrity !== packedIntegrity) {
             throw new Error("npm pack integrity does not match the tarball bytes");
+          }
+
+          let integrity = packedIntegrity;
+          if (entry.version === "0.5.0") {
+            // Preserve Atol's qualified CNSA release bytes across runner zlib
+            // versions. Normalize only the gzip wrapper and check the final pin.
+            const image = "python:3.14.9-slim-bookworm@sha256:945c2676dc2b18e0c1f16879244122c57c0ffede60006bf3df159c507a31bcae";
+            const recompress = [
+              "import gzip, sys, zlib",
+              "with gzip.GzipFile(fileobj=sys.stdin.buffer) as source:",
+              "    limit = 16 * 1024 * 1024",
+              "    raw = source.read(limit + 1)",
+              "    if len(raw) > limit: raise ValueError('release tar exceeds limit')",
+              "encoded = zlib.compress(raw, 9, wbits=31)",
+              "sys.stdout.buffer.write(encoded[:9] + bytes([255]) + encoded[10:])",
+            ].join("\n");
+            const normalized = spawnSync(
+              "docker", ["run", "--rm", "--network", "none", "--platform", "linux/amd64", "-i",
+                image, "python", "-c", recompress],
+              { input: archive, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
+            );
+            if (normalized.error || normalized.status !== 0) {
+              throw new Error("CNSA gzip normalization failed");
+            }
+            const expected = "ad8bf3a92757c30d403c853043768e7d70822abef52bb98ec22c449d67dd259dade16aeb345c2766798aa9bea621cf04";
+            if (createHash("sha384").update(normalized.stdout).digest("hex") !== expected ||
+                !gunzipSync(archive, { maxOutputLength: 16 * 1024 * 1024 }).equals(
+                  gunzipSync(normalized.stdout, { maxOutputLength: 16 * 1024 * 1024 }),
+                )) {
+              throw new Error("CNSA release archive does not match the qualified pin and tar contents");
+            }
+            writeFileSync(filename, normalized.stdout);
+            integrity = "sha512-" + createHash("sha512").update(normalized.stdout).digest("base64");
           }
 
           const outputFile = process.env.GITHUB_OUTPUT;
