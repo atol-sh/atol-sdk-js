@@ -7,7 +7,8 @@ import { hasExactMembers, parseUniqueJSONObject } from './strict-json'
 export const ORDINARY_AUTHORIZATION_DB_NAME = 'atol-sdk-browser-auth'
 export const ORDINARY_AUTHORIZATION_DB_VERSION = 2
 export const ORDINARY_AUTHORIZATION_STORE = 'ordinary-authorizations'
-export const ORDINARY_AUTHORIZATION_RECORD_VERSION = 2
+export const HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION = 2
+export const ORDINARY_AUTHORIZATION_RECORD_VERSION = 3
 export const ORDINARY_AUTHORIZATION_POINTER_VERSION = 1
 export const ORDINARY_AUTHORIZATION_PROTOCOL_VERSION = 2
 export const AUTHORIZATION_CODE_LIFETIME_SECONDS = 600
@@ -18,12 +19,13 @@ export const CALLBACK_CLAIM_LIFETIME_MS = 2 * 60_000
 export const CALLBACK_EXCHANGE_TIMEOUT_MS = 30_000
 export const MAX_PAR_RESPONSE_BYTES = 16 * 1024
 export const MAX_SETTLEMENT_RESPONSE_BYTES = 1024
-export const TERMINAL_PROOF_BYTES = 58
-export const TERMINAL_PROOF_LENGTH = 78
+export const TERMINAL_PROOF_BYTES = 74
+export const TERMINAL_PROOF_LENGTH = 99
 export const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:'
 export const OIDC_CLIENT_STATE = /^[0-9a-f]{32}$/
 export const CANONICAL_NONCE = /^[0-9a-f]{64}$/
 export const CANONICAL_SHA256 = /^[A-Za-z0-9_-]{43}$/
+const CANONICAL_SHA384 = /^[A-Za-z0-9_-]{64}$/
 export const CANONICAL_AUTHORIZATION_CODE = /^[A-Za-z0-9._~-]{1,8192}$/
 
 export function validCanonicalAttemptCapability(
@@ -37,7 +39,7 @@ export function validCanonicalAttemptCapability(
     return (
       raw.length === TERMINAL_PROOF_BYTES &&
       bytesToBase64Url(raw) === value &&
-      raw[0] === 1 &&
+      raw[0] === 2 &&
       raw[1] === 2
     )
   } catch {
@@ -96,6 +98,7 @@ export interface OrdinaryAuthorizationStart {
   nonce: string
   state: Record<string, unknown>
   createDPoPKey: () => Promise<DPoPKeyManager | null>
+  requireMLDSA87DPoP: boolean
 }
 
 export interface OrdinaryAuthorizationCallbackCustody {
@@ -123,7 +126,8 @@ export interface OrdinaryAuthorizationDiscoveryContract {
 }
 
 export interface OrdinaryAuthorizationRecord {
-  version: 2
+  version: typeof HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION |
+    typeof ORDINARY_AUTHORIZATION_RECORD_VERSION
   revision: number
   slotKey: string
   stateId: string
@@ -213,17 +217,39 @@ export function validCanonicalSHA256(value: string): boolean {
   }
 }
 
+export function validOrdinaryAuthorizationRequestURI(
+  value: unknown,
+  historicalTerminalProof = false,
+): value is string {
+  if (typeof value !== 'string' || !value.startsWith(REQUEST_URI_PREFIX)) {
+    return false
+  }
+  const root = value.slice(REQUEST_URI_PREFIX.length)
+  if (root.length === 64) {
+    return !historicalTerminalProof && CANONICAL_SHA384.test(root)
+  }
+  return validCanonicalSHA256(root)
+}
+
 export function validCanonicalAuthorizationCode(value: string): boolean {
   return CANONICAL_AUTHORIZATION_CODE.test(value)
 }
 
-export async function authorizationCodeSHA256(value: string): Promise<string> {
+export function isLegacyAuthorizationCodeCommitment(value: string | null): boolean {
+  return value !== null && validCanonicalSHA256(value)
+}
+
+export function validAuthorizationCodeCommitment(value: string): boolean {
+  return typeof value === 'string' && CANONICAL_SHA384.test(value)
+}
+
+export async function authorizationCodeCommitment(value: string): Promise<string> {
   if (!validCanonicalAuthorizationCode(value)) {
     throw new Error('ordinary browser authorization: callback code is invalid')
   }
   const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(value),
+    'SHA-384',
+    new TextEncoder().encode(`atol.ordinary-authorization.callback-code.v2\0${value}`),
   )
   return bytesToBase64Url(new Uint8Array(digest))
 }

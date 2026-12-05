@@ -131,6 +131,7 @@ describe('createAtolBrowserAuth -- init (redirect callback)', () => {
     expect(session.user).toMatchObject({ id: 'user-1' })
     expect(session.user).not.toHaveProperty('orgId')
     expect(mockVerify).toHaveBeenCalledWith(idToken, {
+      requireMLDSA87: false,
       authority: ISSUER,
       clientId: CLIENT_ID,
       nonce: 'callback-nonce',
@@ -255,6 +256,7 @@ describe('createAtolBrowserAuth -- init (redirect callback)', () => {
     const client = makeClient()
     await expect(client.init()).rejects.toThrow(/callback failed/i)
     expect(mockAccessVerify).toHaveBeenCalledWith(accessToken, {
+      requireMLDSA87: false,
       authority: ISSUER,
       audience: ISSUER,
     })
@@ -317,6 +319,7 @@ describe('createAtolBrowserAuth -- init (reload recovery)', () => {
       nonce: string
     }
     expect(mockVerify).toHaveBeenCalledWith(response.id_token, {
+      requireMLDSA87: false,
       authority: ISSUER,
       clientId: CLIENT_ID,
       nonce: silentStart.nonce,

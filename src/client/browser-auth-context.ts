@@ -1,7 +1,7 @@
 import type { UserManager } from 'oidc-client-ts'
 import type { AtolUser } from '../claims/types'
 import { KEKVault } from '../crypto/kek-vault'
-import type { DPoPKeyManager } from '../dpop/dpop'
+import { createDPoPKeyManager, ML_DSA_87, type DPoPKeyManager } from '../dpop/dpop'
 import {
   createUserManager,
 } from '../oidc/oidc'
@@ -151,6 +151,9 @@ export class BrowserAuthRuntime {
   readonly useResponseVault: boolean
   readonly useDPoP: boolean
   readonly requireDPoP: boolean
+  readonly requireMLDSA87: boolean
+  readonly createDPoPKey = () =>
+    createDPoPKeyManager(this.requireMLDSA87 ? ML_DSA_87 : 'ES256')
   readonly ordinaryExchangeBinding: OrdinaryAuthorizationExchangeBinding
   readonly useRefreshTokens: boolean
   readonly useRefreshTokensFallback: boolean
@@ -260,13 +263,16 @@ export class BrowserAuthRuntime {
       throw new Error('response-vault authorization requires an audience')
     }
     this.useDPoP = this.useResponseVault || dpopEnabled(config.dpop)
+    this.requireMLDSA87 = config.requireMLDSA87 !== false
     this.requireDPoP =
-      this.useResponseVault || dpopRequired(config.dpop)
+      this.useResponseVault || dpopRequired(config.dpop) ||
+      (this.useDPoP && this.requireMLDSA87)
     this.ordinaryExchangeBinding = {
       issuer: this.issuer,
       clientId: this.clientId,
       useDPoP: this.useDPoP,
       requireDPoP: this.requireDPoP,
+      requireMLDSA87: this.requireMLDSA87,
     }
     this.useRefreshTokens = config.useRefreshTokens ?? false
     this.useRefreshTokensFallback =
@@ -276,6 +282,9 @@ export class BrowserAuthRuntime {
       throw new Error(
         'response-vault v1 does not support deriveEncryptionKey',
       )
+    }
+    if (this.requireMLDSA87 && config.allowTestSessions) {
+      throw new Error('ML-DSA-87 mode requires verified credentials')
     }
     this.allowTestSessions = config.allowTestSessions ?? false
     this.initialTestSession = this.allowTestSessions
@@ -311,6 +320,7 @@ export class BrowserAuthRuntime {
           redirectUri: this.redirectUri,
           audience: this.audience as string,
           scope: this.scope,
+          dpopAlgorithm: this.requireMLDSA87 ? ML_DSA_87 : 'ES256',
         })
       : null
     this.ordinaryAuthorization = this.responseVault

@@ -10,6 +10,7 @@ import {
   parseOrdinaryAuthorizationIntent,
   serializedOrdinaryAuthorizationIntent,
   validCanonicalAttemptCapability,
+  validOrdinaryAuthorizationRequestURI,
   type OrdinaryAuthorizationBinding,
   type OrdinaryAuthorizationRecord,
 } from '../../src/oidc/ordinary-authorization-model'
@@ -37,8 +38,8 @@ const BINDING: OrdinaryAuthorizationBinding = {
 }
 
 function terminalProof(kind: number, deadlineMs: number): string {
-  const raw = new Uint8Array(58)
-  raw[0] = 1
+  const raw = new Uint8Array(74)
+  raw[0] = 2
   raw[1] = kind
   let deadline = BigInt(deadlineMs) * 1_000_000n
   for (let index = 25; index >= 18; index--) {
@@ -115,9 +116,30 @@ function ordinaryRecord(
 }
 
 describe('ordinary authorization canonical input boundaries', () => {
+  it('accepts only canonical current and retained opaque request URIs', () => {
+    const full = `urn:ietf:params:oauth:request_uri:${'-_'.repeat(32)}`
+    expect(validOrdinaryAuthorizationRequestURI(full)).toBe(true)
+    expect(validOrdinaryAuthorizationRequestURI(REQUEST_URI)).toBe(true)
+    expect(validOrdinaryAuthorizationRequestURI(REQUEST_URI, true)).toBe(true)
+    expect(validOrdinaryAuthorizationRequestURI(full, true)).toBe(false)
+
+    for (const malformed of [
+      null,
+      full.replace('urn:', 'https:'),
+      full.slice(0, -1),
+      `${full}=`,
+      `${full}\n`,
+      `${full.slice(0, -1)}/`,
+      `${full.slice(0, -1)}\n`,
+      `${REQUEST_URI.slice(0, -1)}B`,
+    ]) {
+      expect(validOrdinaryAuthorizationRequestURI(malformed)).toBe(false)
+    }
+  })
+
   it('rejects malformed capabilities before treating them as authority', () => {
     expect(validCanonicalAttemptCapability(undefined)).toBe(false)
-    expect(validCanonicalAttemptCapability('!'.repeat(78))).toBe(false)
+    expect(validCanonicalAttemptCapability('!'.repeat(99))).toBe(false)
     expect(() =>
       ordinaryAuthorizationAttemptCapabilityDeadline(
         terminalProof(2, 0),
@@ -297,7 +319,7 @@ describe('ordinary authorization protocol boundaries', () => {
       ),
     ).toBe(false)
     expect(
-      validOrdinaryAuthorizationTerminalProof('!'.repeat(78), root),
+      validOrdinaryAuthorizationTerminalProof('!'.repeat(99), root),
     ).toBe(false)
   })
 

@@ -1,10 +1,12 @@
+import { legacyOrdinaryAuthorizationProofDeadline } from './ordinary-authorization-legacy-proof'
+import { rfc3339NanoNanoseconds } from './rfc3339-nano'
 import {
   MAX_SETTLEMENT_RESPONSE_BYTES,
   ORDINARY_AUTHORIZATION_PROTOCOL_VERSION,
-  REQUEST_URI_PREFIX,
   SETTLEMENT_TIMEOUT_MS,
   OrdinaryAuthorizationPendingError,
   validCanonicalSHA256,
+  validOrdinaryAuthorizationRequestURI,
   type OrdinaryAuthorizationRecord,
 } from './ordinary-authorization-model'
 import {
@@ -43,24 +45,23 @@ export class OrdinaryAuthorizationSettlementInvalidError extends Error {
 function assertSettlementAuthority(
   authority: OrdinaryAuthorizationSettlementAuthority,
   mode: OrdinaryAuthorizationSettlementMode,
+  historicalTerminalProof: boolean,
 ): asserts authority is OrdinaryAuthorizationSettlementAuthority & {
   requestUri: string
 } {
+  const deadline = historicalTerminalProof
+    ? legacyOrdinaryAuthorizationProofDeadline(authority.terminalProof, 1)
+    : null
+  const proofValid = authority.terminalProof === null ||
+    (authority.rootExpiresAt !== null && (historicalTerminalProof
+      ? deadline !== null && deadline === rfc3339NanoNanoseconds(authority.rootExpiresAt)
+      : validOrdinaryAuthorizationTerminalProof(authority.terminalProof, authority.rootExpiresAt)))
   if (
     authority.settlementEndpoint !==
       `${authority.issuer}/auth/par/settlement` ||
-    authority.requestUri === null ||
-    !authority.requestUri.startsWith(REQUEST_URI_PREFIX) ||
-    !validCanonicalSHA256(
-      authority.requestUri.slice(REQUEST_URI_PREFIX.length),
-    ) ||
+    !validOrdinaryAuthorizationRequestURI(authority.requestUri, historicalTerminalProof) ||
     !validCanonicalSHA256(authority.cancellationSecret) ||
-    (authority.terminalProof !== null &&
-      (authority.rootExpiresAt === null ||
-        !validOrdinaryAuthorizationTerminalProof(
-          authority.terminalProof,
-          authority.rootExpiresAt,
-        ))) ||
+    !proofValid ||
     (mode === 'terminal_only' &&
       authority.terminalProof === null)
   ) {
@@ -134,7 +135,22 @@ export async function settleOrdinaryAuthorization(
   authority: OrdinaryAuthorizationSettlementAuthority,
   mode: OrdinaryAuthorizationSettlementMode,
 ): Promise<void> {
-  assertSettlementAuthority(authority, mode)
+  return settle(authority, mode, false)
+}
+
+/** Classifies exact predecessor custody without a rejection or redemption. */
+export function classifyLegacyOrdinaryAuthorization(
+  authority: OrdinaryAuthorizationSettlementAuthority,
+): Promise<void> {
+  return settle(authority, 'terminal_only', true)
+}
+
+async function settle(
+  authority: OrdinaryAuthorizationSettlementAuthority,
+  mode: OrdinaryAuthorizationSettlementMode,
+  historicalTerminalProof: boolean,
+): Promise<void> {
+  assertSettlementAuthority(authority, mode, historicalTerminalProof)
   const controller = new AbortController()
   const timeout = setTimeout(
     () => controller.abort(),

@@ -50,9 +50,9 @@ export const PAR_PATH = '/auth/browser/v1/pushed-authorization-requests'
 export const ORGANIZATION_ID = '01KV4BNVVNZ4TNY0PP0CVXPZWP'
 
 export const BOOTSTRAP_TERMINAL_PROOF =
-  'oaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoQ'
+  'AgGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoQAAAAAAAAAAAAAAAAAAAAA'
 export const TERMINAL_PROOF =
-  'srKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysg'
+  'AgKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysgAAAAAAAAAAAAAAAAAAAAA'
 const originalCrypto = globalThis.crypto
 
 export function jsonResponse(
@@ -124,6 +124,7 @@ export function newVault(
   overrides: Partial<ResponseVaultConfig> = {},
 ): ResponseVault {
   return new ResponseVault({
+    dpopAlgorithm: 'ES256',
     issuer: ISSUER,
     clientId: 'example-spa',
     redirectUri: REDIRECT,

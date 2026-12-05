@@ -76,6 +76,25 @@ if (result) {
 await auth.logout()
 ```
 
+### Ordinary callback custody upgrades
+
+Treat the ordinary browser `request_uri` as opaque. Current issuers can
+return a 64-character unpadded base64url suffix derived from the full SHA-384
+root identifier. The SDK also preserves canonical 43-character suffixes
+from retained requests and earlier issuers throughout navigation, retry,
+and terminal settlement.
+
+New ordinary OIDC callbacks use a purpose-bound SHA-384 code commitment in
+browser-local custody. After an issuer upgrade, the SDK retires a saved
+predecessor proof only after an authenticated terminal response from its
+original issuer. A pending or ambiguous response preserves the exact local
+record for retry. If a lost authorization response leaves the old tab's
+history indeterminate, start a fresh sign-in in a new tab opened independently
+of the old tab. The fresh tab has separate ownership and leaves the earlier
+record in place. It stays signed out until an explicit sign-in. Old and new
+SDK versions use the same Web Lock coordination ID. PKCE and DPoP protocol
+hashes keep their standard algorithms.
+
 ### Response-vault v1
 
 Registered clients can opt into the public response-vault protocol when their
@@ -133,8 +152,8 @@ starts one fresh login; `canRestartLogin()` reports whether this runtime holds
 the hidden exact authority required for that operation;
 `signDPoPProof(method, url)` signs a
 standalone RFC 9449 proof for a request to your own protected resource;
-`isDPoPActive()` reports whether DPoP is actually in effect (it can be
-`false` even when `dpop: true` was requested, if WebCrypto is unavailable);
+`isDPoPActive()` reports whether DPoP is in effect. In the default signature
+policy, an enabled DPoP configuration requires native ML-DSA-87 support.
 `destroy()` tears down timers and subscriptions. If a browser resource close
 throws, the client stays destroyed, retains only that cleanup ownership, and
 throws `AtolBrowserAuthCleanupError`; calling `destroy()` again retries the
@@ -145,7 +164,7 @@ incomplete step.
 The core also exports the building blocks for consumers who assemble their
 own flows:
 
-- **DPoP** - `createDPoPKeyManager` (per-tab non-exportable ES256 key,
+- **DPoP** - `createDPoPKeyManager` (per-tab non-exportable ML-DSA-87 key,
   RFC 9449 proofs).
 - **Verification** - `verifyIdToken` (JWKS signature + issuer + audience +
   required OIDC claims and callback nonce).
@@ -168,6 +187,12 @@ See the published type declarations (`dist/index.d.ts`) for the full
 signatures; every export carries a doc comment.
 
 ## Security
+
+For browser deployments, TLS negotiation and certificate trust belong to
+the browser and the endpoint. The SDK's fetch and navigation calls inherit
+those settings. Qualify supported browsers and the deployed endpoint before
+routing them to a private CNSA 2.0 listener. Transport settings are separate
+from OIDC signature and browser DPoP key support.
 
 This is a security library first. Key properties:
 
@@ -248,14 +273,14 @@ This is a security library first. Key properties:
   on). Same-site apps (a console on a subdomain of the IdP) reach the
   first-party session cookie in the iframe and leave it `false`.
 - **DPoP sender-constraint (RFC 9449).** When `dpop: true`, a per-tab,
-  non-exportable ES256 keypair is generated on `init()` and a proof JWT is
+  non-exportable ML-DSA-87 keypair is generated and a proof JWT is
   attached to every token-endpoint call and to `getAccessToken({ dpop })`
   results. A stolen access token cannot be replayed from another client
   without the private key, which never leaves the browser's WebCrypto
   keystore. Every token response is rejected unless `token_type=DPoP` and
-  the access token's `cnf.jkt` matches that tab key. Use
-  `dpop: { required: true }` to fail initialization when key creation is
-  unavailable instead of permitting the boolean option's Bearer fallback.
+  the access token's `cnf.jkt` matches that tab key. Key creation failure
+  stops authentication under the default policy. In explicit legacy mode,
+  `dpop: { required: true }` requires the ES256 key to be available.
 - **PKCE + nonce + ID token verification.** Login uses OIDC Authorization
   Code with PKCE (no implicit flow, no client secret in the browser).
   Callback state and PKCE are consumed through oidc-client-ts, while the SDK
@@ -361,6 +386,54 @@ generation immediately fences late responses from every older request. Call
 `collector.invalidate()` on logout before releasing the collector; future
 credentials must continue with a higher generation.
 
+### Application data-key wrapping
+
+The core JS SDK unwraps the issuer's v2 AES-256-GCM envelope and reads
+historical unversioned wrappers. The v2 envelope adds a `v2.` prefix and
+authenticates the wrapping version. A password sign-in can rewrap an
+existing application key with the new KEK while preserving the DEK. If
+a browser vault holds an old KEK, sign in again with the password to
+refresh its custody.
+
+## CNSA 2.0 token and proof signatures
+
+`createAtolBrowserAuth`, `verifyIdToken` and `verifyAccessToken` require
+RFC 9964 ML-DSA-87 JWT signatures by default. The core uses native WebCrypto
+and the issuer's advertised AKP verification keys.
+Auth still checks audience, expiry, token type, and nonce as applicable.
+
+With DPoP enabled, the default policy also requires an ML-DSA-87 proof key.
+The private key stays non-exportable when a redirect needs to stage its
+opaque key handle. An unsupported runtime stops before issuer discovery
+or authorization. `dpop: false` disables proofs on ordinary browser flows
+and keeps the ML-DSA-87 JWT requirement. Manual DPoP callers get ML-DSA-87
+from `createDPoPKeyManager()` and must handle a null result as unsupported.
+RFC 9449 `ath` and RFC 7638 thumbprints keep SHA-256 as required by their
+wire formats.
+
+For an explicitly supported legacy issuer, set `requireMLDSA87: false` to
+use its existing JWKS verification policy and ES256 DPoP keys. Manual
+proof clients can use `createDPoPKeyManager('ES256')` for that compatibility
+path. Synthetic sessions require both the existing test-only opt-in and
+`requireMLDSA87: false`.
+
+New ordinary browser authorization records use SHA-384 to identify the
+callback Web Lock. Existing records keep their original lock so a refreshed
+tab still coordinates with a predecessor tab. Existing attempts are
+settled before starting a fresh sign-in. If cancellation is ambiguous, the
+SDK retains that custody and retries settlement. Tabs on the predecessor
+SDK must refresh before they can open a new-format record.
+
+Use a browser with native ML-DSA-87 generation, JWK export and
+verification, and qualify structured cloning for redirect flows. Compatible
+Node runtimes can verify server-side.
+Node 24.23.0 is exercised in CI for ML-DSA-87. The package requires
+Node 22.12.0 or later for the ESM dependency used by its CommonJS
+entry point. The strict proof and token paths cap each compact JWT at
+24 KiB. Confirm the issuer, resource server, and intermediaries permit
+the combined header size. Settle existing authorization transactions
+before upgrading browsers or issuers to the new default.
+
 ## Browser support
 
 Requires a browser with WebCrypto (`crypto.subtle`): all evergreen
@@ -383,9 +456,9 @@ back: missing WebCrypto is a fatal authorization error.
 - **"invalid redirect_uri".** The `redirectUri` you pass must be allow-listed
   for your publishable key in [console.atol.sh](https://console.atol.sh).
   Add the exact URI (scheme, host, port, path) there.
-- **DPoP silently falls back to Bearer.** `dpop: true` only takes effect
-  when WebCrypto is available; call `isDPoPActive()` to check whether it
-  actually did. A server-issued `DPoP-Nonce` challenge is retried
+- **Authentication reports unavailable ML-DSA-87 support.** Use a browser
+  with native support for the required signature operations. A server-issued
+  `DPoP-Nonce` challenge is retried
   automatically with the nonce attached -- no consumer action needed.
 - **Permission checks return `false` unexpectedly.** `loadPermissions`
   denies by default: a `false` means either the server-side permission

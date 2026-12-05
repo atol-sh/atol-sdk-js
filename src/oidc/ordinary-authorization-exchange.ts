@@ -1,4 +1,4 @@
-import type { DPoPKeyManager } from '../dpop/dpop'
+import { assertMLDSA87DPoPKey, dpopKeyPair, type DPoPKeyManager } from '../dpop/dpop'
 import type { AuthorizationCodeCallback } from './oidc'
 import {
   CALLBACK_EXCHANGE_TIMEOUT_MS,
@@ -22,6 +22,7 @@ export interface OrdinaryAuthorizationExchangeBinding {
   clientId: string
   useDPoP: boolean
   requireDPoP: boolean
+  requireMLDSA87: boolean
 }
 
 export function assertOrdinaryAuthorizationDPoPBinding(
@@ -47,6 +48,9 @@ export async function exchangeOrdinaryAuthorizationCode(
   callback: AuthorizationCodeCallback,
   dpop: DPoPKeyManager | null,
 ): Promise<TokenResponse> {
+  if (binding.useDPoP && binding.requireMLDSA87) {
+    assertMLDSA87DPoPKey(dpop ? dpopKeyPair(dpop) : null)
+  }
   const controller = new AbortController()
   const timeout = setTimeout(
     () => controller.abort(),

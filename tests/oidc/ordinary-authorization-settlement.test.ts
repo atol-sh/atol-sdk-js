@@ -31,6 +31,7 @@ import {
   ORDINARY_CLIENT_ID,
   ORDINARY_ISSUER,
   ORDINARY_REDIRECT_URI,
+  ORDINARY_REQUEST_URI,
   ORDINARY_SCOPE,
   installOrdinaryAuthorizationLocks,
   installOrdinaryTransport,
@@ -88,11 +89,12 @@ function authenticatedNoContent(
 
 async function admittedCode(
   settlement: Array<Response | Error> = [],
+  requestUri = ORDINARY_REQUEST_URI,
 ) {
   const transport = installOrdinaryTransport(
     [
       ordinaryAttemptChallenge(now + 800_000),
-      ordinaryAdmittedResponse(now + 800_000),
+      ordinaryAdmittedResponse(now + 800_000, { request_uri: requestUri }),
     ],
     undefined,
     settlement,
@@ -154,9 +156,15 @@ afterAll(() => {
 })
 
 describe('ordinary authorization settlement', () => {
-  it('persists rejection intent and sends the exact capability before cleanup', async () => {
+  it.each([
+    ORDINARY_REQUEST_URI,
+    `urn:ietf:params:oauth:request_uri:${bytesToBase64Url(new Uint8Array(48).fill(7))}`,
+  ])('preserves request URI %s through navigation, custody, and settlement', async (requestUri) => {
     const { flow, transport, form, callback } =
-      await admittedCode([authenticatedNoContent()])
+      await admittedCode([authenticatedNoContent()], requestUri)
+    expect(new URL(flow.navigations[0]).searchParams.get('request_uri'))
+      .toBe(requestUri)
+    expect(await readOrdinaryAuthorizationRecords()).toMatchObject([{ requestUri }])
     const custody = await flow.authorization.claimCallback(
       callback,
       flow.generation,
@@ -185,12 +193,10 @@ describe('ordinary authorization settlement', () => {
       version: 2,
       mode: 'reject',
       client_id: ORDINARY_CLIENT_ID,
-      request_uri: expect.stringMatching(
-        /^urn:ietf:params:oauth:request_uri:/,
-      ),
+      request_uri: requestUri,
       cancellation_secret: form.get('atol_cancellation_secret'),
       terminal_proof: expect.stringMatching(
-        /^[A-Za-z0-9_-]{78}$/,
+        /^[A-Za-z0-9_-]{99}$/,
       ),
     })
     expect(await readOrdinaryAuthorizationRecords()).toEqual([])

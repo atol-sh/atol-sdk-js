@@ -1,5 +1,4 @@
 import type { DPoPProofResult } from '../claims/types'
-import { createDPoPKeyManager } from '../dpop/dpop'
 import {
   credentialGenerationForLogin,
   credentialGenerationSnapshot,
@@ -50,10 +49,6 @@ export function createBrowserAuthActions(
       runtime.redirectUri,
     )
     if (precedingLogout) await precedingLogout
-    const authorizationGeneration = credentialGenerationForLogin(
-      runtime.credentialGenerationBinding,
-    )
-    onGeneration?.(authorizationGeneration)
     const authorizationEpoch = runtime.credentialEpoch
     await runtime.credentialMutationTail
     await runtime.lifecycleOps.ensureRuntimeInitialized()
@@ -63,6 +58,10 @@ export function createBrowserAuthActions(
     ) {
       throw new StaleCredentialTransactionError()
     }
+    const authorizationGeneration = credentialGenerationForLogin(
+      runtime.credentialGenerationBinding,
+    )
+    onGeneration?.(authorizationGeneration)
     runtime.sessionOps.assertCredentialAuthority(
       authorizationGeneration,
     )
@@ -111,7 +110,8 @@ export function createBrowserAuthActions(
         returnTo,
         authorizationGeneration,
       ),
-      createDPoPKey: createDPoPKeyManager,
+      createDPoPKey: runtime.createDPoPKey,
+      requireMLDSA87DPoP: runtime.requireMLDSA87 && runtime.useDPoP,
     })
   }
 

@@ -1,7 +1,7 @@
 /**
  * DPoP (RFC 9449) client implementation.
  *
- * This module owns the per-tab ES256 keypair used for sender-constrained
+ * This module owns the per-tab proof keypair used for sender-constrained
  * tokens, plus the proof-JWT builder used for token-endpoint and protected
  * resource requests.
  *
@@ -11,15 +11,14 @@
  *   - Every authorization gets a new key. A full redirect stages only its
  *     opaque CryptoKey handles in IndexedDB until the matching callback
  *     consumes them; iframe grants keep the key in memory.
- *   - ES256 / P-256 only. Universal WebCrypto support, matches what the
- *     server's DPoP validator accepts first.
+ *   - ML-DSA-87 uses native WebCrypto. Explicit ES256 uses the same
+ *     private-key custody for legacy issuers.
  *
- * The module is a no-op fallback when WebCrypto is unavailable (SSR,
- * extremely old browsers). Callers treat a null manager as "Bearer mode".
+ * A null manager means WebCrypto could not generate the requested key.
  */
 
 import { bytesToBase64Url, stringToBase64Url } from "../crypto/base64url"
-import { calculateJwkThumbprint, type JWK } from "jose"
+import { calculateJwkThumbprint, importJWK, type JWK } from "jose"
 
 /** Optional per-proof inputs (RFC 9449 resource access + server nonce). */
 export interface DPoPProofOptions {
@@ -38,19 +37,65 @@ export interface DPoPProofOptions {
   nonce?: string
 }
 
+/** The RFC 9964 ML-DSA-87 algorithm identifier. */
+export const ML_DSA_87 = "ML-DSA-87"
+
+/** Check native public-key import before starting a strict authorization. */
+export async function assertMLDSA87VerificationSupport(): Promise<void> {
+  if (typeof globalThis.crypto?.subtle?.verify !== "function") {
+    throw new Error("WebCrypto ML-DSA-87 verification is unavailable")
+  }
+  try {
+    // This synthetic public encoding probes the same import path as a JWKS key.
+    // It is discarded and never used to verify a token.
+    await importJWK(
+      { kty: "AKP", alg: ML_DSA_87, pub: "A".repeat(3456), key_ops: ["verify"] },
+      ML_DSA_87,
+    )
+  } catch {
+    throw new Error("WebCrypto ML-DSA-87 verification is unavailable")
+  }
+}
+
+/** Proof signature algorithms available through the browser's WebCrypto implementation. */
+export type DPoPAlgorithm = "ES256" | typeof ML_DSA_87
+
+export interface DPoPPublicJWK extends JsonWebKey {
+  /** RFC 9964 public-key byte string (base64url), present for AKP. */
+  pub?: string
+}
+
 export interface DPoPKeyManager {
   /** Sign a proof for a specific (method, url) pair, plus optional ath/nonce. */
   signProof(method: string, url: string, options?: DPoPProofOptions): Promise<string>
   /** Public JWK -- used by the server to compute `cnf.jkt`. */
-  publicJWK(): Promise<JsonWebKey>
+  publicJWK(): Promise<DPoPPublicJWK>
   /** RFC 7638 SHA-256 thumbprint expected in a bound token's `cnf.jkt`. */
   thumbprint(): Promise<string>
 }
 
 const managerKeys = new WeakMap<DPoPKeyManager, CryptoKeyPair>()
+const MAX_DPOP_PROOF_BYTES = 24 << 10
 const P256_COORDINATE = /^[A-Za-z0-9_-]{43}$/
+const ML_DSA_87_PUBLIC_KEY = /^[A-Za-z0-9_-]{3456}$/
 
-function canonicalPublicJWK(exported: JsonWebKey): JsonWebKey {
+function canonicalPublicJWK(
+  exported: DPoPPublicJWK,
+  algorithm: DPoPAlgorithm,
+): DPoPPublicJWK {
+  if (algorithm === ML_DSA_87) {
+    if (
+      exported.kty !== "AKP" ||
+      exported.alg !== algorithm ||
+      typeof exported.pub !== "string" ||
+      exported.pub.length !== 3456 ||
+      !ML_DSA_87_PUBLIC_KEY.test(exported.pub) ||
+      "priv" in exported
+    ) {
+      throw new Error("DPoP: exported ML-DSA-87 public key is invalid")
+    }
+    return { kty: "AKP", alg: algorithm, pub: exported.pub }
+  }
   if (
     exported.kty !== "EC" ||
     exported.crv !== "P-256" ||
@@ -70,20 +115,34 @@ function canonicalPublicJWK(exported: JsonWebKey): JsonWebKey {
   }
 }
 
-function validP256KeyPair(keyPair: CryptoKeyPair): boolean {
-  const privateAlgorithm = keyPair.privateKey.algorithm as EcKeyAlgorithm
-  const publicAlgorithm = keyPair.publicKey.algorithm as EcKeyAlgorithm
-  return (
-    keyPair.privateKey.type === "private" &&
-    keyPair.privateKey.extractable === false &&
-    keyPair.privateKey.usages.length === 1 &&
-    keyPair.privateKey.usages[0] === "sign" &&
+function proofAlgorithm(keyPair: CryptoKeyPair): DPoPAlgorithm | null {
+  const { publicKey, privateKey } = keyPair
+  if (
+    privateKey.type !== "private" ||
+    privateKey.extractable !== false ||
+    privateKey.usages.length !== 1 ||
+    privateKey.usages[0] !== "sign" ||
+    publicKey.type !== "public"
+  ) {
+    return null
+  }
+  const privateAlgorithm = privateKey.algorithm as EcKeyAlgorithm
+  const publicAlgorithm = publicKey.algorithm as EcKeyAlgorithm
+  if (
+    privateAlgorithm.name === ML_DSA_87 &&
+    publicAlgorithm.name === ML_DSA_87
+  ) {
+    return ML_DSA_87
+  }
+  if (
     privateAlgorithm.name === "ECDSA" &&
     privateAlgorithm.namedCurve === "P-256" &&
-    keyPair.publicKey.type === "public" &&
     publicAlgorithm.name === "ECDSA" &&
     publicAlgorithm.namedCurve === "P-256"
-  )
+  ) {
+    return "ES256"
+  }
+  return null
 }
 
 /**
@@ -94,22 +153,22 @@ function validP256KeyPair(keyPair: CryptoKeyPair): boolean {
  * key handles.
  */
 export function restoreDPoPKeyManager(keyPair: CryptoKeyPair): DPoPKeyManager {
-  if (!validP256KeyPair(keyPair)) {
+  const restoredAlgorithm = proofAlgorithm(keyPair)
+  if (!restoredAlgorithm) {
     throw new Error("DPoP: stored authorization key is invalid")
   }
+  const algorithm = restoredAlgorithm
 
   // Cache only the canonical public members. WebCrypto exports metadata such
   // as `key_ops: []` for a signing-only key pair; that metadata is not part of
   // the public verification key and must not enter a DPoP proof header.
-  let cachedJWK: JsonWebKey | null = null
+  let cachedJWK: DPoPPublicJWK | null = null
   let cachedThumbprint: string | null = null
-  async function pubJWK(): Promise<JsonWebKey> {
+  async function pubJWK(): Promise<DPoPPublicJWK> {
     if (!cachedJWK) {
       cachedJWK = canonicalPublicJWK(
-        (await crypto.subtle.exportKey(
-          "jwk",
-          keyPair.publicKey,
-        )) as JsonWebKey,
+        await crypto.subtle.exportKey("jwk", keyPair.publicKey),
+        algorithm,
       )
     }
     return { ...cachedJWK }
@@ -136,7 +195,7 @@ export function restoreDPoPKeyManager(keyPair: CryptoKeyPair): DPoPKeyManager {
       const jwk = await pubJWK()
       const header = {
         typ: "dpop+jwt",
-        alg: "ES256",
+        alg: algorithm,
         jwk,
       }
       const payload: Record<string, unknown> = {
@@ -156,12 +215,16 @@ export function restoreDPoPKeyManager(keyPair: CryptoKeyPair): DPoPKeyManager {
       const signingInput = `${headerB64}.${payloadB64}`
 
       const sigRaw = await crypto.subtle.sign(
-        { name: "ECDSA", hash: "SHA-256" },
+        algorithm === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : algorithm,
         keyPair.privateKey,
         new TextEncoder().encode(signingInput),
       )
       const sigB64 = bytesToBase64Url(new Uint8Array(sigRaw))
-      return `${signingInput}.${sigB64}`
+      const proof = `${signingInput}.${sigB64}`
+      if (proof.length > MAX_DPOP_PROOF_BYTES) {
+        throw new Error("DPoP: proof exceeds size limit")
+      }
+      return proof
     },
   }
   managerKeys.set(manager, keyPair)
@@ -177,24 +240,38 @@ export function dpopKeyPair(manager: DPoPKeyManager): CryptoKeyPair {
   return keyPair
 }
 
+/** Reject a missing or non-current proof key before signing in strict mode. */
+export function assertMLDSA87DPoPKey(keyPair: CryptoKeyPair | null): void {
+  if (!keyPair || proofAlgorithm(keyPair) !== ML_DSA_87) {
+    throw new Error("DPoP: ML-DSA-87 is required for the authorization key")
+  }
+}
+
 /**
  * Create a per-tab DPoP key manager. Returns null when WebCrypto is not
- * available. The caller decides whether that means Bearer fallback or a
- * fatal error according to its public configuration.
+ * available for the requested algorithm. The browser auth client treats
+ * creation failure as fatal under its default ML-DSA-87 policy.
  */
-export async function createDPoPKeyManager(): Promise<DPoPKeyManager | null> {
+export async function createDPoPKeyManager(
+  algorithm: DPoPAlgorithm = ML_DSA_87,
+): Promise<DPoPKeyManager | null> {
   if (typeof crypto === "undefined" || typeof crypto.subtle === "undefined") {
     return null
   }
-  let keyPair: CryptoKeyPair
+  let keyPair: CryptoKey | CryptoKeyPair
   try {
-    keyPair = await crypto.subtle.generateKey(
-      { name: "ECDSA", namedCurve: "P-256" },
-      false, // non-exportable
-      ["sign"],
-    )
+    keyPair = algorithm === ML_DSA_87
+      ? await crypto.subtle.generateKey(algorithm, false, ["sign", "verify"])
+      : await crypto.subtle.generateKey(
+          { name: "ECDSA", namedCurve: "P-256" },
+          false,
+          ["sign"],
+        )
   } catch {
     return null
+  }
+  if (!("privateKey" in keyPair) || proofAlgorithm(keyPair) !== algorithm) {
+    throw new Error("DPoP: WebCrypto returned an unexpected proof key")
   }
   return restoreDPoPKeyManager(keyPair)
 }

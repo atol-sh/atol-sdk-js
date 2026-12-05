@@ -15,7 +15,8 @@ import { OrdinaryAuthorizationCleanupController } from './ordinary-authorization
 import { acquireOrdinaryAuthorizationCallbackLock } from './ordinary-authorization-lock'
 import {
   OrdinaryAuthorizationPendingError,
-  authorizationCodeSHA256,
+  authorizationCodeCommitment,
+  HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION,
   ordinaryAuthorizationSlotKey,
   parseOrdinaryAuthorizationIntent,
   type OrdinaryAuthorizationBinding,
@@ -128,6 +129,11 @@ export class OrdinaryAuthorizationCallbackController {
       record.intent,
     )
     await assertOrdinaryAuthorizationRecordState(record)
+    if (record.version === HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION) {
+      assertOrdinaryAuthorizationCallbackMatches(record, callback, generation)
+      await this.retireObsoleteCustodyForResponse(record, callback)
+      throw new Error('ordinary browser authorization: obsolete callback was settled')
+    }
     if (record.cleanupStarted) {
       await this.cleanup.finishCleanup(record)
       throw new Error(
@@ -146,9 +152,7 @@ export class OrdinaryAuthorizationCallbackController {
       generation,
     )
     const processLock =
-      await acquireOrdinaryAuthorizationCallbackLock(
-        record.slotKey,
-      )
+      await acquireOrdinaryAuthorizationCallbackLock(record)
     let claimed: OrdinaryAuthorizationRecord
     try {
       claimed = await claimOrdinaryAuthorizationRecord(
@@ -156,7 +160,7 @@ export class OrdinaryAuthorizationCallbackController {
         callback.code ?? null,
         callback.code === undefined
           ? null
-          : await authorizationCodeSHA256(callback.code),
+          : await authorizationCodeCommitment(callback.code),
       )
     } catch (error) {
       await processLock.release()
@@ -276,6 +280,7 @@ export class OrdinaryAuthorizationCallbackController {
       record.intent,
     )
     await assertOrdinaryAuthorizationRecordState(record)
+    if (await this.retireObsoleteCustody(record)) return null
     if (record.cleanupStarted) {
       await this.cleanup.finishCleanup(record)
       return null
@@ -328,6 +333,10 @@ export class OrdinaryAuthorizationCallbackController {
       callback,
       generation,
     )
+    if (record.version === HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION) {
+      await this.retireObsoleteCustodyForResponse(record, callback)
+      return
+    }
     if (callback.code !== undefined) {
       record = await this.rejectCallbackCode(
         record,
@@ -362,8 +371,24 @@ export class OrdinaryAuthorizationCallbackController {
       record.intent,
     )
     await assertOrdinaryAuthorizationRecordState(record)
-    await this.cleanup.finishCleanup(record)
+    if (!(await this.retireObsoleteCustody(record))) {
+      await this.cleanup.finishCleanup(record)
+    }
     return true
+  }
+
+  retireObsoleteCustody(record: OrdinaryAuthorizationRecord): Promise<boolean> {
+    return this.cleanup.retireObsoleteCustody(record)
+  }
+
+  private async retireObsoleteCustodyForResponse(
+    record: OrdinaryAuthorizationRecord,
+    callback: AuthorizationCodeResponseState,
+  ): Promise<void> {
+    if (record.callbackCode !== null && callback.code !== record.callbackCode) {
+      throw new Error('ordinary browser authorization: obsolete callback code mismatch')
+    }
+    await this.retireObsoleteCustody(record)
   }
 
   async invalidateCurrent(
@@ -381,15 +406,13 @@ export class OrdinaryAuthorizationCallbackController {
     code: string,
   ): Promise<OrdinaryAuthorizationRecord> {
     const processLock =
-      await acquireOrdinaryAuthorizationCallbackLock(
-        record.slotKey,
-      )
+      await acquireOrdinaryAuthorizationCallbackLock(record)
     let claimed: OrdinaryAuthorizationRecord | null = null
     try {
       claimed = await claimOrdinaryAuthorizationRecord(
         record,
         code,
-        await authorizationCodeSHA256(code),
+        await authorizationCodeCommitment(code),
       )
       try {
         return await requireOrdinaryAuthorizationRejection(claimed)

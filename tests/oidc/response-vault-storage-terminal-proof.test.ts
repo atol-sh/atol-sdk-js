@@ -12,16 +12,16 @@ import {
 } from './response-vault-regression-helpers'
 
 describe('response-vault terminal proof validation', () => {
-  it('accepts only canonical 58-byte raw-base64url proofs', () => {
+  it('accepts only canonical 74-byte raw-base64url proofs', () => {
     expect(validResponseVaultTerminalProof(
       BOOTSTRAP_TERMINAL_PROOF,
     )).toBe(true)
     expect(validResponseVaultTerminalProof(TERMINAL_PROOF)).toBe(true)
 
     const standardAlphabet = bytesToBase64Url(
-      new Uint8Array(58).fill(0xfb),
+      new Uint8Array(74).fill(0xfb),
     ).replace(/-/g, '+').replace(/_/g, '/')
-    expect(standardAlphabet).toHaveLength(78)
+    expect(standardAlphabet).toHaveLength(99)
     expect(validResponseVaultTerminalProof(standardAlphabet)).toBe(false)
     expect(
       validResponseVaultTerminalProof(TERMINAL_PROOF.slice(0, -1)),
@@ -34,7 +34,7 @@ describe('response-vault terminal proof validation', () => {
         `${TERMINAL_PROOF.slice(0, -1)}h`,
       ),
     ).toBe(false)
-    expect(validResponseVaultTerminalProof('*'.repeat(78))).toBe(false)
+    expect(validResponseVaultTerminalProof('*'.repeat(99))).toBe(false)
     expect(validResponseVaultTerminalProof(undefined)).toBe(false)
   })
 })

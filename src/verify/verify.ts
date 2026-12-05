@@ -16,6 +16,7 @@ import {
   type JWTPayload,
   type JWTVerifyGetKey,
 } from 'jose'
+import { assertMLDSA87VerificationSupport, ML_DSA_87 } from '../dpop/dpop'
 import { NetworkError } from '../oidc/token-recovery'
 
 interface Discovered {
@@ -30,6 +31,8 @@ interface Discovered {
  * provider was configured with. A rejected discovery is NOT cached so a
  * transient network failure can be retried on the next broadcast.
  */
+const MAX_JWT_BYTES = 24 << 10
+
 const discoveryCache = new Map<string, Promise<Discovered>>()
 
 function discover(authority: string): Promise<Discovered> {
@@ -102,10 +105,14 @@ function discover(authority: string): Promise<Discovered> {
  */
 export async function verifyIdToken(
   idToken: string,
-  opts: { authority: string; clientId: string; nonce?: string },
+  opts: { authority: string; clientId: string; nonce?: string; requireMLDSA87?: boolean },
 ): Promise<JWTPayload> {
+  const token = boundedJWT(idToken)
+  const requireMLDSA87 = opts.requireMLDSA87 !== false
+  if (requireMLDSA87) await assertMLDSA87VerificationSupport()
   const { issuer, jwks } = await discover(opts.authority)
-  const { payload } = await jwtVerify(idToken, jwks, {
+  const { payload } = await jwtVerify(token, jwks, {
+    algorithms: requireMLDSA87 ? [ML_DSA_87] : undefined,
     issuer,
     audience: opts.clientId,
     requiredClaims: ['sub', 'exp', 'iat'],
@@ -132,10 +139,14 @@ export async function verifyIdToken(
  */
 export async function verifyAccessToken(
   accessToken: string,
-  opts: { authority: string; audience: string },
+  opts: { authority: string; audience: string; requireMLDSA87?: boolean },
 ): Promise<JWTPayload> {
+  const token = boundedJWT(accessToken)
+  const requireMLDSA87 = opts.requireMLDSA87 !== false
+  if (requireMLDSA87) await assertMLDSA87VerificationSupport()
   const { issuer, jwks } = await discover(opts.authority)
-  const { payload, protectedHeader } = await jwtVerify(accessToken, jwks, {
+  const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+    algorithms: requireMLDSA87 ? [ML_DSA_87] : undefined,
     issuer,
     audience: opts.audience,
     requiredClaims: ['sub', 'exp', 'iat'],
@@ -147,6 +158,14 @@ export async function verifyAccessToken(
     throw new Error('verifyAccessToken: access token type must be at+jwt')
   }
   return payload
+}
+
+function boundedJWT(token: string): string {
+  // Compact JWTs use ASCII so character length bounds the encoded input.
+  if (token.length > MAX_JWT_BYTES) {
+    throw new Error('JWT exceeds size limit')
+  }
+  return token
 }
 
 /** Test-only: drop the discovery cache so a test can re-stub the IdP. */

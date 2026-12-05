@@ -144,6 +144,12 @@ export abstract class ResponseVaultAdmission extends ResponseVaultRelay {
           throw new ResponseVaultAuthorizationBusyError()
         }
       } else {
+        const dpopKey = await createDPoPKeyManager(this.config.dpopAlgorithm)
+        if (!dpopKey) {
+          throw new Error(
+            'response vault: WebCrypto could not create a DPoP key',
+          )
+        }
         // Resolve immutable registration authority before creating durable
         // custody. A discovery failure proves no bootstrap request was sent,
         // so it must not leave an ambiguous prepared owner behind.
@@ -151,16 +157,6 @@ export abstract class ResponseVaultAdmission extends ResponseVaultRelay {
         this.assertLifecycle(lifecycleEpoch)
         if (expectedGeneration) {
           assertCredentialGenerationSnapshot(this.config, expectedGeneration)
-        }
-        const dpopKey = await createDPoPKeyManager()
-        this.assertLifecycle(lifecycleEpoch)
-        if (expectedGeneration) {
-          assertCredentialGenerationSnapshot(this.config, expectedGeneration)
-        }
-        if (!dpopKey) {
-          throw new Error(
-            'response vault: WebCrypto could not create a DPoP key',
-          )
         }
         const codeVerifier = randomOpaque()
         const challenge = await codeChallenge(codeVerifier)

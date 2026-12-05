@@ -98,7 +98,7 @@ describe('public response-vault protocol', () => {
       cancellation_secret: par.cancellation_secret,
       par_idempotency_key: par.par_idempotency_key,
       attempt_capability: expect.stringMatching(
-        /^[A-Za-z0-9_-]{78}$/,
+        /^[A-Za-z0-9_-]{99}$/,
       ),
     })
     expect(par).toMatchObject({

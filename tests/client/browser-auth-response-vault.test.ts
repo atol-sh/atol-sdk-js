@@ -28,9 +28,9 @@ const OPAQUE_C = 'C'.repeat(43)
 const OPAQUE_D = 'D'.repeat(43)
 const REPLACEMENT_REFERENCE = 'R'.repeat(43)
 const BOOTSTRAP_TERMINAL_PROOF =
-  'oaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoQ'
+  'AgGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoQAAAAAAAAAAAAAAAAAAAAA'
 const TERMINAL_PROOF =
-  'srKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysg'
+  'AgKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysgAAAAAAAAAAAAAAAAAAAAA'
 const REQUEST_URI = `urn:ietf:params:oauth:request_uri:${OPAQUE_B}`
 
 const manager = vi.hoisted(() => ({
@@ -118,8 +118,8 @@ function bootstrap(csrf: string): Response {
 
 function bootstrapAttemptChallenge(): Response {
   const deadline = Date.now() + 59_000
-  const raw = Buffer.alloc(58, 0x5a)
-  raw[0] = 1
+  const raw = Buffer.alloc(74, 0x5a)
+  raw[0] = 2
   raw[1] = 3
   raw.writeBigUInt64BE(BigInt(deadline) * 1_000_000n, 18)
   return jsonResponse(
@@ -362,6 +362,7 @@ async function inUnownedCallbackFrame<T>(
 
 function client() {
   return createAtolBrowserAuth({
+    requireMLDSA87: false,
     issuer: ISSUER,
     clientId: 'example-spa',
     redirectUri: REDIRECT,

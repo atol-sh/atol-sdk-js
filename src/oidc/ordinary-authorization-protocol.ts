@@ -1,3 +1,4 @@
+import { isLegacyOrdinaryAuthorizationRecord } from './ordinary-authorization-legacy-proof'
 import {
   base64ToBytes,
   bytesToBase64Url,
@@ -7,12 +8,12 @@ import {
   MAX_CEREMONY_LIFETIME_SECONDS,
   MAX_PAR_RESPONSE_BYTES,
   ORDINARY_AUTHORIZATION_PROTOCOL_VERSION,
-  REQUEST_URI_PREFIX,
+  ORDINARY_AUTHORIZATION_RECORD_VERSION,
   TERMINAL_PROOF_BYTES,
   TERMINAL_PROOF_LENGTH,
   potentiallyTrustworthyEndpoint,
   validCanonicalAttemptCapability,
-  validCanonicalSHA256,
+  validOrdinaryAuthorizationRequestURI,
   type OrdinaryAuthorizationBinding,
   type OrdinaryAuthorizationDiscoveryContract,
   type OrdinaryAuthorizationRecord,
@@ -119,7 +120,7 @@ export function validOrdinaryAuthorizationTerminalProof(
     if (
       raw.length !== TERMINAL_PROOF_BYTES ||
       bytesToBase64Url(raw) !== value ||
-      raw[0] !== 1 ||
+      raw[0] !== 2 ||
       raw[1] !== 1
     ) {
       return false
@@ -243,11 +244,7 @@ export function admittedOrdinaryAuthorizationRecord(
       'terminal_proof',
     ]) ||
     record.parPhase !== 'submitted' ||
-    typeof response.request_uri !== 'string' ||
-    !response.request_uri.startsWith(REQUEST_URI_PREFIX) ||
-    !validCanonicalSHA256(
-      response.request_uri.slice(REQUEST_URI_PREFIX.length),
-    ) ||
+    !validOrdinaryAuthorizationRequestURI(response.request_uri) ||
     !Number.isInteger(response.expires_in) ||
     (response.expires_in as number) <= 0 ||
     (response.expires_in as number) >
@@ -442,7 +439,9 @@ export function ordinaryAuthorizationNavigationURL(
 ): string {
   if (
     record.parPhase !== 'admitted' ||
-    record.requestUri === null ||
+    record.version !== ORDINARY_AUTHORIZATION_RECORD_VERSION ||
+    isLegacyOrdinaryAuthorizationRecord(record) ||
+    !validOrdinaryAuthorizationRequestURI(record.requestUri) ||
     record.terminalProof === null ||
     record.attemptExpiresAtMs === null ||
     Date.now() >= record.attemptExpiresAtMs

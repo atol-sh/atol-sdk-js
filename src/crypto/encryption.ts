@@ -58,8 +58,8 @@ export function kekBase64ToBytes(b64: string): Uint8Array {
 
 /**
  * Unwrap a DEK using the KEK via AES-256-GCM (Web Crypto API). The
- * `wrappedDEK` format is `base64(nonce12bytes || ciphertext || tag)`,
- * matching the wire format the Atol authorize endpoint emits.
+ * v2 wire format is `v2.base64url(nonce || ciphertext || tag)`.
+ * Historical unversioned blobs retain their original decoding path.
  *
  * Kept as a public utility so callers that prefer to own DEK lifetime
  * themselves (e.g. tests, or frontends that intentionally avoid
@@ -71,37 +71,44 @@ export async function unwrapDEK(
   wrappedDEKBase64: string,
 ): Promise<Uint8Array> {
   const kek = kekBase64ToBytes(kekBase64)
-  const wrapped = kekBase64ToBytes(wrappedDEKBase64)
+  try {
+    return await unwrapDEKWithKEK(kek, wrappedDEKBase64)
+  } finally {
+    kek.fill(0)
+  }
+}
 
-  // Validate sizes before importKey so a corrupted/attacker-supplied value
-  // fails with an actionable message instead of an opaque WebCrypto
-  // DataError. AES-GCM keys are 16/24/32 bytes; the wrapped blob is
-  // nonce(12) || ciphertext || tag(16).
-  if (kek.length !== 16 && kek.length !== 24 && kek.length !== 32) {
+/** Internal unwrap shared by the public helper and the device KEK vault. */
+export async function unwrapDEKWithKEK(
+  kek: Uint8Array,
+  formatted: string,
+): Promise<Uint8Array> {
+  const isV2 = formatted.startsWith('v2.')
+  const encoded = isV2 ? formatted.slice(3) : formatted
+  if (isV2) {
+    // A v2 envelope contains 12 bytes of nonce, 32 of ciphertext, and
+    // 16 of tag. Require the exact unpadded base64url representation.
+    if (kek.length !== 32 || encoded.length !== 80 || /[^A-Za-z0-9_-]/.test(encoded)) {
+      throw new Error('unwrapDEK: invalid v2 wrapped DEK or KEK length')
+    }
+  } else if (kek.length !== 16 && kek.length !== 24 && kek.length !== 32) {
     throw new Error(`unwrapDEK: KEK must be 16/24/32 bytes, got ${kek.length}`)
   }
+  const wrapped = base64ToBytes(encoded)
   if (wrapped.length < 12 + 16) {
     throw new Error('unwrapDEK: wrapped DEK shorter than nonce+tag')
   }
 
-  const nonce = wrapped.slice(0, 12) // AES-GCM standard nonce size
-  const ciphertext = wrapped.slice(12)
-
-  // Cast to ArrayBuffer for TS 5.7 BufferSource narrowing -- the backing
-  // buffer is a real ArrayBuffer (kekBase64ToBytes allocates fresh).
+  const nonce = wrapped.slice(0, 12)
   const key = await crypto.subtle.importKey(
     'raw',
-    kek.buffer as ArrayBuffer,
+    kek as BufferSource,
     { name: 'AES-GCM' },
     false,
     ['decrypt'],
   )
-
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: nonce.buffer as ArrayBuffer },
-    key,
-    ciphertext,
-  )
-
+  const params: AesGcmParams = { name: 'AES-GCM', iv: nonce.buffer as ArrayBuffer }
+  if (isV2) params.additionalData = new TextEncoder().encode('atol.dek.wrap.v2')
+  const plaintext = await crypto.subtle.decrypt(params, key, wrapped.slice(12))
   return new Uint8Array(plaintext)
 }

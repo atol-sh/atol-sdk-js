@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Core SDK 0.5 requires Node 22.12 or newer. The package uses JOSE 6 for
+  ML-DSA-87 JWT and proof handling.
+- Browser and standalone token verification now require ML-DSA-87 by
+  default. Enabled browser DPoP and the standalone key manager use
+  ML-DSA-87 by default. Explicit legacy compatibility preserves the prior
+  issuer verification policy and ES256 proofs.
+- New ordinary browser authorization records use SHA-384 callback Web Locks.
+  Existing records retain their original lock and settlement behavior.
+- Ordinary browser PAR accepts the full SHA-384 request URI profile and
+  preserves canonical retained URIs during navigation and settlement.
+
 ## [0.4.3] - 2026-11-24
 
 ### Fixed

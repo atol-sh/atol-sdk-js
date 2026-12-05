@@ -1,5 +1,6 @@
 import {
   PAR_TIMEOUT_MS,
+  ORDINARY_AUTHORIZATION_RECORD_VERSION,
   OrdinaryAuthorizationPendingError,
   ordinaryAuthorizationRecordExpired,
   type OrdinaryAuthorizationRecord,
@@ -63,6 +64,9 @@ async function rejectOrRetainInvalidAdmission(
 export async function admitOrdinaryAuthorization(
   record: OrdinaryAuthorizationRecord,
 ): Promise<OrdinaryAuthorizationRecord> {
+  if (record.version !== ORDINARY_AUTHORIZATION_RECORD_VERSION) {
+    throw new OrdinaryAuthorizationPendingError()
+  }
   if (ordinaryAuthorizationRecordExpired(record)) {
     if (record.parPhase === 'submitted') {
       return rejectOrRetainInvalidAdmission(record)

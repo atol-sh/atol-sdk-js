@@ -1,3 +1,4 @@
+import { assertMLDSA87DPoPKey, dpopKeyPair } from '../dpop/dpop'
 import {
   assertCredentialGenerationSnapshot,
   type CredentialGenerationSnapshot,
@@ -99,6 +100,12 @@ export abstract class ResponseVaultContext {
         authorization.credentialGeneration.tabOwner !== expected.tabOwner)
     ) {
       throw new Error('response vault: authorization authority was superseded')
+    }
+  }
+
+  protected assertActiveProofKey(authorization: ResponseVaultAuthorization): void {
+    if (this.config.dpopAlgorithm !== 'ES256') {
+      assertMLDSA87DPoPKey(dpopKeyPair(authorization.dpopKey))
     }
   }
 

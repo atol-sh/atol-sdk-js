@@ -1,4 +1,7 @@
+import { isLegacyOrdinaryAuthorizationRecord } from './ordinary-authorization-legacy-proof'
 import {
+  HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION,
+  ORDINARY_AUTHORIZATION_RECORD_VERSION,
   OrdinaryAuthorizationPendingError,
   type OrdinaryAuthorizationRecord,
 } from './ordinary-authorization-model'
@@ -25,6 +28,18 @@ export async function postOrdinaryPAR(
   record: OrdinaryAuthorizationRecord,
   signal: AbortSignal,
 ): Promise<{ response: Response; startedAt: number }> {
+  // A predecessor record may only fetch a stateless challenge for cancellation.
+  const cancellationChallenge =
+    record.version === HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION &&
+    record.parPhase === 'submitted' &&
+    record.attemptExpiresAtMs === null &&
+    !new URLSearchParams(record.form).has('atol_attempt_capability')
+  if (
+    isLegacyOrdinaryAuthorizationRecord(record) ||
+    (record.version !== ORDINARY_AUTHORIZATION_RECORD_VERSION && !cancellationChallenge)
+  ) {
+    throw new OrdinaryAuthorizationPendingError()
+  }
   const startedAt = Date.now()
   try {
     const response = await fetch(record.pushedAuthorizationRequestEndpoint, {

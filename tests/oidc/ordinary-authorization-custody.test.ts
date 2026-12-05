@@ -106,6 +106,20 @@ async function expectCleanupComplete(
 }
 
 describe('ordinary callback custody state machine', () => {
+  it('leaves an admitted legacy DPoP request in custody without navigating it under strict policy', async () => {
+    const { flow, transport } = await admittedCallback()
+    const [stored] = await readOrdinaryAuthorizationRecords()
+    expect(stored.keys).toMatchObject({ privateKey: { algorithm: { name: 'ECDSA' } } })
+    await expect(flow.authorization.begin({
+      ...ordinaryStart(flow.generation),
+      requireMLDSA87DPoP: true,
+    })).rejects.toThrow('ML-DSA-87 is required for the authorization key')
+    expect(ordinaryParCalls(transport)).toHaveLength(2)
+    expect(flow.navigations).toHaveLength(1)
+    expect(await readOrdinaryAuthorizationRecords())
+      .toMatchObject([{ requestUri: stored.requestUri, dpopJkt: stored.dpopJkt }])
+  })
+
   it('retains the exact code only in durable custody and recovers it off URL', async () => {
     const { flow, callback } = await admittedCallback()
     const errorLog = vi
@@ -121,7 +135,7 @@ describe('ordinary callback custody state machine', () => {
     const [record] = await readOrdinaryAuthorizationRecords()
 
     expect(record.callbackCode).toBe('auth-code')
-    expect(record.callbackCodeHash).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(record.callbackCodeHash).toMatch(/^[A-Za-z0-9_-]{64}$/)
     expect(sessionStorage.getItem(ordinaryPointerKey())).not.toContain(
       'auth-code',
     )
@@ -182,7 +196,7 @@ describe('ordinary callback custody state machine', () => {
   it('rejects the server root before releasing corrupted DPoP custody', async () => {
     const { flow, callback } = await admittedCallback()
     const [record] = await readOrdinaryAuthorizationRecords()
-    const foreign = await createDPoPKeyManager()
+    const foreign = await createDPoPKeyManager('ES256')
     if (!foreign) throw new Error('test WebCrypto is unavailable')
     record.keys = dpopKeyPair(foreign)
     await putOrdinaryAuthorizationRecord(record)
@@ -196,7 +210,7 @@ describe('ordinary callback custody state machine', () => {
   it('captures and rejects a signed-out code callback before cleanup', async () => {
     const { flow, callback } = await admittedCallback()
     const [record] = await readOrdinaryAuthorizationRecords()
-    const foreign = await createDPoPKeyManager()
+    const foreign = await createDPoPKeyManager('ES256')
     if (!foreign) throw new Error('test WebCrypto is unavailable')
     record.keys = dpopKeyPair(foreign)
     await putOrdinaryAuthorizationRecord(record)
@@ -502,7 +516,7 @@ describe('ordinary custody inventory validation', () => {
     [
       'future version',
       (record: Record<string, unknown>) => {
-        record.version = 2
+        record.version = 4
       },
     ],
   ])('fails atomically on expired %s custody', async (_name, mutate) => {

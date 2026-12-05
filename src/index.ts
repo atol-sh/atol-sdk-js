@@ -47,8 +47,8 @@ export type {
 export { parseAtolUser, decodeJWTPayload, getTokenExpiry } from './claims/claims'
 
 // --- DPoP (RFC 9449) ---
-export { createDPoPKeyManager } from './dpop/dpop'
-export type { DPoPKeyManager, DPoPProofOptions } from './dpop/dpop'
+export { createDPoPKeyManager, ML_DSA_87 } from './dpop/dpop'
+export type { DPoPAlgorithm, DPoPKeyManager, DPoPProofOptions, DPoPPublicJWK } from './dpop/dpop'
 
 // --- ID token verification (JWKS) ---
 export { verifyAccessToken, verifyIdToken, _resetDiscoveryCache } from './verify/verify'

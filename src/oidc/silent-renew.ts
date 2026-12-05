@@ -10,8 +10,7 @@
 import { NetworkError } from './token-recovery'
 import {
   potentiallyTrustworthyEndpoint,
-  REQUEST_URI_PREFIX,
-  validCanonicalSHA256,
+  validOrdinaryAuthorizationRequestURI,
 } from './ordinary-authorization-model'
 
 export { LoginRequiredError } from './token-recovery'
@@ -190,11 +189,7 @@ function admittedSilentAuthorizationURL(
     names.size !== 2 ||
     !names.has('client_id') ||
     !names.has('request_uri') ||
-    requestUri === null ||
-    !requestUri.startsWith(REQUEST_URI_PREFIX) ||
-    !validCanonicalSHA256(
-      requestUri.slice(REQUEST_URI_PREFIX.length),
-    )
+    !validOrdinaryAuthorizationRequestURI(requestUri)
   ) {
     throw new Error(
       'silent authorization: admitted PAR navigation URL is invalid',

@@ -333,6 +333,7 @@ describe('createAtolBrowserAuth -- logout', () => {
   it('uses a distinct exact post-logout redirect when configured', async () => {
     mockAuthorize.mockRejectedValue(new LoginRequiredError())
     const client = createAtolBrowserAuth({
+      requireMLDSA87: false,
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
@@ -359,6 +360,7 @@ describe('createAtolBrowserAuth -- logout', () => {
   it('omits the authorization audience from logout parameters', async () => {
     mockAuthorize.mockRejectedValue(new LoginRequiredError())
     const client = createAtolBrowserAuth({
+      requireMLDSA87: false,
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
@@ -382,6 +384,7 @@ describe('createAtolBrowserAuth -- logout', () => {
   ])('rejects an unsafe post-logout redirect: %s', (postLogoutRedirectUri) => {
     expect(() =>
       createAtolBrowserAuth({
+        requireMLDSA87: false,
         issuer: ISSUER,
         clientId: CLIENT_ID,
         redirectUri: REDIRECT,

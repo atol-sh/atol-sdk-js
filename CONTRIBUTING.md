@@ -7,7 +7,7 @@ it. Please read this guide before opening a PR.
 
 ## Dev setup
 
-Requires Node.js 18+.
+Requires Node.js 22.12.0 or later. Use Node.js 24.23.0 for the ML-DSA-87 tests.
 
 ```bash
 git clone https://github.com/atol-sh/atol-sdk-js.git

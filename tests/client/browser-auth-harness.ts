@@ -157,7 +157,7 @@ vi.mock('../../src/oidc/ordinary-authorization', async (importOriginal) => {
           const { createDPoPKeyManager } = await import(
             '../../src/dpop/dpop'
           )
-          callbackOrdinaryDPoP = await createDPoPKeyManager()
+          callbackOrdinaryDPoP = await createDPoPKeyManager('ES256')
         }
         const dpopKey = callbackOrdinaryDPoP
         callbackOrdinaryDPoP = null
@@ -433,6 +433,7 @@ export function makeClient(
   callbackDPoPEnabled =
     dpop === true || (typeof dpop === 'object' && dpop.required === true)
   return createAtolBrowserAuth({
+    requireMLDSA87: false,
     issuer: ISSUER,
     clientId: CLIENT_ID,
     redirectUri,

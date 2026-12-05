@@ -540,6 +540,11 @@ export abstract class ResponseVaultCustodyLayer extends ResponseVaultRejection {
     if (abandonedCleanupError !== undefined) {
       throw new ResponseVaultCleanupPendingError(undefined)
     }
+    try {
+      this.assertActiveProofKey(authorization)
+    } catch (error) {
+      failAfterCleanup(error)
+    }
     this.setActive(authorization.reference)
     return authorization
   }

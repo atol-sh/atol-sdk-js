@@ -31,7 +31,7 @@
  * not re-encode it.
  */
 
-import { base64ToBytes } from "./base64url";
+import { unwrapDEKWithKEK } from "./encryption";
 
 const DB_NAME = "atol-sdk";
 const DB_VERSION = 1;
@@ -122,40 +122,6 @@ function zero(bytes: Uint8Array): void {
 }
 
 /**
- * Unwrap a DEK given raw KEK bytes. Mirrors the Atol server's
- * base64(nonce || ciphertext || tag) wrapping (AES-256-GCM, 12-byte
- * nonce, 16-byte tag, no AAD). Kept private to this module: the public
- * vault API takes `wrappedDEK` as a base64 string and returns raw DEK
- * bytes, hiding the KEK entirely.
- */
-async function unwrapDEKWithKEK(
-  kek: Uint8Array,
-  wrappedDEKBase64: string,
-): Promise<Uint8Array> {
-  const wrapped = base64ToBytes(wrappedDEKBase64);
-  if (wrapped.length < 12 + 16) {
-    throw new Error("KEKVault: wrapped DEK shorter than nonce+tag");
-  }
-  const nonce = wrapped.slice(0, 12);
-  const ciphertext = wrapped.slice(12);
-  // Cast to ArrayBuffer for TS 5.7 BufferSource narrowing -- the backing
-  // buffer is a real ArrayBuffer (base64ToBytes allocates Uint8Array).
-  const key = await crypto.subtle.importKey(
-    "raw",
-    kek.buffer as ArrayBuffer,
-    { name: "AES-GCM" },
-    false,
-    ["decrypt"],
-  );
-  const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: nonce.buffer as ArrayBuffer },
-    key,
-    ciphertext,
-  );
-  return new Uint8Array(plaintext);
-}
-
-/**
  * KEKVault is stateless by design -- construction is cheap and every
  * method opens its own IndexedDB transaction. That avoids holding long-
  * lived handles and plays cleanly with tab unload / page hide.
@@ -180,45 +146,46 @@ export class KEKVault {
       throw new Error("KEKVault.provision: wrappedDEK is empty");
     }
 
-    // Generate a non-extractable AES-GCM device key. `encrypt` + `decrypt`
-    // usages let us wrap and unwrap the KEK bytes locally; the key
-    // itself never leaves WebCrypto's opaque handle.
-    const deviceKey = await crypto.subtle.generateKey(
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
-
-    const iv = randomIV();
-    const ciphertext = new Uint8Array(
-      await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv: iv.buffer as ArrayBuffer },
-        deviceKey,
-        kekBytes.buffer as ArrayBuffer,
-      ),
-    );
-
-    // Unwrap the DEK *before* persisting -- if the KEK is wrong the
-    // wrapped-DEK auth tag fails here and we bail without leaving a
-    // useless vault entry behind.
-    const dek = await unwrapDEKWithKEK(kekBytes, wrappedDEKBase64);
-
-    const db = await openDB();
     try {
-      await writeRecord(db, {
-        deviceKey,
-        encryptedKEK: ciphertext,
-        iv,
-        version: CURRENT_VERSION,
-      });
-    } finally {
-      db.close();
-    }
+      // Generate a non-extractable AES-GCM device key. `encrypt` + `decrypt`
+      // usages let us wrap and unwrap the KEK bytes locally; the key
+      // itself never leaves WebCrypto's opaque handle.
+      const deviceKey = await crypto.subtle.generateKey(
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+      );
 
-    // Best-effort zero. Caller's reference is still live; we don't
-    // control it. Document this in JSDoc above.
-    zero(kekBytes);
-    return dek;
+      const iv = randomIV();
+      const ciphertext = new Uint8Array(
+        await crypto.subtle.encrypt(
+          { name: "AES-GCM", iv: iv.buffer as ArrayBuffer },
+          deviceKey,
+          kekBytes as BufferSource,
+        ),
+      );
+
+      // Unwrap the DEK *before* persisting -- if the KEK is wrong the
+      // wrapped-DEK auth tag fails here and we bail without leaving a
+      // useless vault entry behind.
+      const dek = await unwrapDEKWithKEK(kekBytes, wrappedDEKBase64);
+
+      const db = await openDB();
+      try {
+        await writeRecord(db, {
+          deviceKey,
+          encryptedKEK: ciphertext,
+          iv,
+          version: CURRENT_VERSION,
+        });
+      } finally {
+        db.close();
+      }
+
+      return dek;
+    } finally {
+      zero(kekBytes);
+    }
   }
 
   /**

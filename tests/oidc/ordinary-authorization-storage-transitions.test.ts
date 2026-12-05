@@ -17,7 +17,7 @@ import {
 } from 'vitest'
 import { bytesToBase64Url } from '../../src/crypto/base64url'
 import {
-  authorizationCodeSHA256,
+  authorizationCodeCommitment,
   OrdinaryAuthorizationPendingError,
   serializedOrdinaryAuthorizationIntent,
   type OrdinaryAuthorizationRecord,
@@ -55,8 +55,8 @@ const NOW = 1_800_000_000_000
 const originalCrypto = globalThis.crypto
 
 function attemptCapability(deadlineMs: number, discriminator = 0): string {
-  const raw = new Uint8Array(58)
-  raw[0] = 1
+  const raw = new Uint8Array(74)
+  raw[0] = 2
   raw[1] = 2
   raw[57] = discriminator
   let deadline = BigInt(deadlineMs) * 1_000_000n
@@ -224,7 +224,7 @@ describe('ordinary authorization durable transition guards', () => {
   it('prevents a second live callback claimant and invalid claim clocks', async () => {
     const admitted = await admittedRecord()
     const code = 'authorization-code'
-    const codeHash = await authorizationCodeSHA256(code)
+    const codeHash = await authorizationCodeCommitment(code)
     const claimed = await claimOrdinaryAuthorizationRecord(
       admitted,
       code,
@@ -390,9 +390,9 @@ describe('ordinary authorization durable record validation', () => {
       classifyOrdinaryAuthorizationRecordEnvelope({
         ...admitted,
         callbackCode: 'authorization-code',
-        callbackCodeHash: 'A'.repeat(43),
+        callbackCodeHash: 'A'.repeat(64),
       }),
-    ).rejects.toThrow(/unrecognized custody record/)
+    ).rejects.toThrow(/stored callback code commitment mismatch/)
 
     if (!admitted.keys) throw new Error('test DPoP keys are unavailable')
     await expect(

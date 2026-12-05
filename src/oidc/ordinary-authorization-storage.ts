@@ -1,11 +1,13 @@
 import { bytesToBase64Url } from '../crypto/base64url'
+import { isLegacyOrdinaryAuthorizationRecord } from './ordinary-authorization-legacy-proof'
 import {
   CALLBACK_CLAIM_LIFETIME_MS,
+  ORDINARY_AUTHORIZATION_RECORD_VERSION,
   ORDINARY_AUTHORIZATION_STORE,
   OrdinaryAuthorizationPendingError,
   validCanonicalAttemptCapability,
   validCanonicalAuthorizationCode,
-  validCanonicalSHA256,
+  validAuthorizationCodeCommitment,
   type OrdinaryAuthorizationRecord,
 } from './ordinary-authorization-model'
 import {
@@ -77,6 +79,7 @@ export async function markOrdinaryAuthorizationPARSubmitted(
     if (
       current &&
       (current.parPhase === 'submitted' || current.parPhase === 'admitted') &&
+      current.version === expected.version &&
       current.stateId === expected.stateId &&
       current.form === expected.form &&
       current.cancellationSecret === expected.cancellationSecret &&
@@ -88,6 +91,7 @@ export async function markOrdinaryAuthorizationPARSubmitted(
     }
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       current.form !== expected.form ||
@@ -164,6 +168,7 @@ export async function bindOrdinaryAuthorizationAttemptCapability(
     if (
       current?.form === updatedForm &&
       current.attemptExpiresAtMs === clippedExpiresAt &&
+      current.version === expected.version &&
       current.stateId === expected.stateId &&
       current.cancellationSecret === expected.cancellationSecret &&
       current.parPhase === 'submitted' &&
@@ -175,6 +180,7 @@ export async function bindOrdinaryAuthorizationAttemptCapability(
     }
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       current.form !== expected.form ||
@@ -218,6 +224,7 @@ export async function replaceOrdinaryAuthorizationRecord(
     if (
       current &&
       !current.cleanupStarted &&
+      current.version === expected.version &&
       current.stateId === expected.stateId &&
       current.form === expected.form &&
       current.stateStorage === expected.stateStorage &&
@@ -234,6 +241,7 @@ export async function replaceOrdinaryAuthorizationRecord(
     }
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       current.form !== expected.form ||
@@ -250,6 +258,7 @@ export async function replaceOrdinaryAuthorizationRecord(
     }
     const next = {
       ...replacement,
+      version: current.version,
       revision: current.revision + 1,
     }
     store.put(next)
@@ -277,6 +286,7 @@ export async function requireOrdinaryAuthorizationRejection(
     if (
       current?.rejectionRequired &&
       current.parPhase === 'admitted' &&
+      current.version === expected.version &&
       current.stateId === expected.stateId &&
       current.form === expected.form
     ) {
@@ -285,6 +295,7 @@ export async function requireOrdinaryAuthorizationRejection(
     }
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       current.form !== expected.form ||
@@ -323,7 +334,7 @@ export async function claimOrdinaryAuthorizationRecord(
   if (
     (callbackCode === null) !== (callbackCodeHash === null) ||
     (callbackCode !== null && !validCanonicalAuthorizationCode(callbackCode)) ||
-    (callbackCodeHash !== null && !validCanonicalSHA256(callbackCodeHash))
+    (callbackCodeHash !== null && !validAuthorizationCodeCommitment(callbackCodeHash))
   ) {
     throw new Error('ordinary browser authorization: callback code is invalid')
   }
@@ -341,9 +352,12 @@ export async function claimOrdinaryAuthorizationRecord(
     const now = Date.now()
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       current.parPhase !== 'admitted' ||
+      current.version !== ORDINARY_AUTHORIZATION_RECORD_VERSION ||
+      isLegacyOrdinaryAuthorizationRecord(current) ||
       current.rejectionRequired ||
       current.cleanupStarted ||
       (current.callbackCode !== null &&
@@ -401,12 +415,16 @@ export async function markOrdinaryAuthorizationCodeIssued(
     )) as OrdinaryAuthorizationRecord | undefined
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       current.callbackClaimId !== expected.callbackClaimId ||
       current.callbackClaimId === null ||
       current.callbackCode === null ||
       current.callbackCodeHash === null ||
+      current.version !== ORDINARY_AUTHORIZATION_RECORD_VERSION ||
+      isLegacyOrdinaryAuthorizationRecord(current) ||
+      !validAuthorizationCodeCommitment(current.callbackCodeHash) ||
       current.compensationRequired ||
       current.rejectionRequired ||
       current.cleanupStarted
@@ -445,6 +463,7 @@ export async function startOrdinaryAuthorizationCleanup(
     )) as OrdinaryAuthorizationRecord | undefined
     if (
       current?.cleanupStarted &&
+      current.version === expected.version &&
       current.stateId === expected.stateId &&
       current.form === expected.form &&
       current.stateStorage === expected.stateStorage &&
@@ -455,6 +474,7 @@ export async function startOrdinaryAuthorizationCleanup(
     }
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       current.form !== expected.form ||
@@ -496,6 +516,7 @@ export async function releaseOrdinaryAuthorizationClaim(
     )) as OrdinaryAuthorizationRecord | undefined
     if (
       !current ||
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.callbackClaimId !== expected.callbackClaimId ||
       current.callbackClaimId === null ||
@@ -538,6 +559,7 @@ export async function deleteOrdinaryAuthorizationRecordRevision(
       return
     }
     if (
+      current.version !== expected.version ||
       current.revision !== expected.revision ||
       current.stateId !== expected.stateId ||
       !current.cleanupStarted

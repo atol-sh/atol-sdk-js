@@ -70,7 +70,7 @@ describe("createDPoPKeyManager -- availability", () => {
       value: { ...nodeWebCrypto, subtle: undefined },
     })
     try {
-      expect(await createDPoPKeyManager()).toBeNull()
+      expect(await createDPoPKeyManager('ES256')).toBeNull()
     } finally {
       Object.defineProperty(globalThis, "crypto", {
         configurable: true,
@@ -86,7 +86,7 @@ describe("createDPoPKeyManager -- availability", () => {
       value: undefined,
     })
     try {
-      expect(await createDPoPKeyManager()).toBeNull()
+      expect(await createDPoPKeyManager('ES256')).toBeNull()
     } finally {
       Object.defineProperty(globalThis, "crypto", {
         configurable: true,
@@ -108,7 +108,7 @@ describe("createDPoPKeyManager -- availability", () => {
       },
     })
     try {
-      expect(await createDPoPKeyManager()).toBeNull()
+      expect(await createDPoPKeyManager('ES256')).toBeNull()
     } finally {
       Object.defineProperty(globalThis, "crypto", {
         configurable: true,
@@ -120,7 +120,7 @@ describe("createDPoPKeyManager -- availability", () => {
 
 describe("createDPoPKeyManager -- key material", () => {
   it("rejects invalid restored key handles and foreign manager objects", async () => {
-    const manager = await createDPoPKeyManager()
+    const manager = await createDPoPKeyManager('ES256')
     const pair = dpopKeyPair(manager!)
     expect(() =>
       restoreDPoPKeyManager({
@@ -140,7 +140,7 @@ describe("createDPoPKeyManager -- key material", () => {
   })
 
   it("generates a non-exportable ES256 key and exports the public JWK", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     expect(mgr).not.toBeNull()
     const jwk = await mgr!.publicJWK()
     expect(Object.keys(jwk).sort()).toEqual(["crv", "kty", "x", "y"])
@@ -153,7 +153,7 @@ describe("createDPoPKeyManager -- key material", () => {
   })
 
   it("never serializes private material into the proof header jwk", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const proof = await mgr!.signProof("POST", "https://x/token")
     const { header } = decodeJWT(proof)
     expect(header.jwk).toBeTruthy()
@@ -165,14 +165,14 @@ describe("createDPoPKeyManager -- key material", () => {
   })
 
   it("returns a byte-for-byte stable public JWK across calls (thumbprint stability)", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const a = await mgr!.publicJWK()
     const b = await mgr!.publicJWK()
     expect(JSON.stringify(a)).toBe(JSON.stringify(b))
   })
 
   it("header jwk yields the same RFC 7638 jkt the server would compute", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const jwk = await mgr!.publicJWK()
     const proof = await mgr!.signProof("POST", "https://x/token")
     const headerJwk = decodeJWT(proof).header.jwk
@@ -186,7 +186,7 @@ describe("createDPoPKeyManager -- key material", () => {
 
 describe("createDPoPKeyManager -- proof claims", () => {
   it("produces a typ=dpop+jwt / alg=ES256 JWT with required claims", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const proof = await mgr!.signProof(
       "post",
       "http://app.localhost:9080/auth/token?foo=bar#frag",
@@ -210,14 +210,14 @@ describe("createDPoPKeyManager -- proof claims", () => {
   })
 
   it("produces unique jtis on consecutive calls", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const a = decodeJWT(await mgr!.signProof("POST", "http://x/token")).payload
     const b = decodeJWT(await mgr!.signProof("POST", "http://x/token")).payload
     expect(a.jti).not.toBe(b.jti)
   })
 
   it("signed proof signature verifies against the exposed public JWK", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const jwk = await mgr!.publicJWK()
     const pubKey = await nodeWebCrypto.subtle.importKey(
       "jwk",
@@ -238,7 +238,7 @@ describe("createDPoPKeyManager -- proof claims", () => {
   })
 
   it("a tampered payload fails signature verification", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const jwk = await mgr!.publicJWK()
     const pubKey = await nodeWebCrypto.subtle.importKey(
       "jwk",
@@ -265,7 +265,7 @@ describe("createDPoPKeyManager -- proof claims", () => {
   })
 
   it("omits ath at the token endpoint but binds ath = base64url(SHA-256(token)) for resource requests", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const tokenProof = await mgr!.signProof("POST", "https://api.atol.test/token")
     expect(decodeJWT(tokenProof).payload.ath).toBeUndefined()
 
@@ -280,7 +280,7 @@ describe("createDPoPKeyManager -- proof claims", () => {
   })
 
   it("includes a server-issued nonce when supplied (RFC 9449 §8)", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const proof = await mgr!.signProof("POST", "https://api.atol.test/token", {
       nonce: "srv-nonce-1",
     })
@@ -288,7 +288,7 @@ describe("createDPoPKeyManager -- proof claims", () => {
   })
 
   it("carries both ath and nonce when both are supplied", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const proof = await mgr!.signProof("GET", "https://api.atol.test/me", {
       accessToken: "at_xyz",
       nonce: "n-9",
@@ -303,7 +303,7 @@ describe("createDPoPKeyManager -- proof claims", () => {
   })
 
   it("binds ath correctly for a large (oversized) access token", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const bigToken = "at_" + "x".repeat(8192)
     const proof = await mgr!.signProof("GET", "https://api.atol.test/me", {
       accessToken: bigToken,
@@ -318,7 +318,7 @@ describe("createDPoPKeyManager -- proof claims", () => {
 
 describe("createDPoPKeyManager -- htu canonicalization + input rejection", () => {
   it("strips query and fragment from htu", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     const proof = await mgr!.signProof(
       "POST",
       "https://atol.example.com/auth/token?grant=code#anchor",
@@ -327,7 +327,7 @@ describe("createDPoPKeyManager -- htu canonicalization + input rejection", () =>
   })
 
   it("throws on a relative/un-canonicalizable htu instead of shipping a bad proof", async () => {
-    const mgr = await createDPoPKeyManager()
+    const mgr = await createDPoPKeyManager('ES256')
     await expect(mgr!.signProof("POST", "not-a-url")).rejects.toThrow(/htu/)
     await expect(mgr!.signProof("POST", "/relative/path")).rejects.toThrow(/htu/)
   })

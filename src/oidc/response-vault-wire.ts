@@ -264,7 +264,7 @@ export function bootstrapAttemptChallenge(
     const raw = base64ToBytes(capability)
     if (
       bytesToBase64Url(raw) !== capability ||
-      raw[0] !== 1 ||
+      raw[0] !== 2 ||
       raw[1] !== 3
     ) {
       throw new Error()

@@ -68,6 +68,7 @@ export function createBrowserAuthCredentialOperations(
       accessClaims = (await verifyAccessToken(tokens.access_token, {
         authority: runtime.issuer,
         audience: runtime.audience ?? runtime.issuer,
+        requireMLDSA87: runtime.requireMLDSA87,
       })) as Record<string, unknown>
     }
 
@@ -83,6 +84,10 @@ export function createBrowserAuthCredentialOperations(
         options.dpopKey === undefined
           ? runtime.dpop
           : options.dpopKey
+      if (runtime.requireMLDSA87 && runtime.useDPoP &&
+          (!proofKey || (await proofKey.publicJWK()).alg !== 'ML-DSA-87')) {
+        throw new Error('DPoP: credentials require an ML-DSA-87 proof key')
+      }
       if (proofKey) {
         if (tokenType !== 'dpop') {
           throw new Error(
@@ -136,6 +141,7 @@ export function createBrowserAuthCredentialOperations(
         authority: runtime.issuer,
         clientId: runtime.clientId,
         nonce: options.expectedNonce,
+        requireMLDSA87: runtime.requireMLDSA87,
       })) as Record<string, unknown>
     }
 

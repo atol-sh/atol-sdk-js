@@ -48,7 +48,7 @@ import {
 
 const OWNER_A = 'A'.repeat(43)
 const OWNER_B = 'B'.repeat(43)
-const TERMINAL_PROOF = bytesToBase64Url(new Uint8Array(58).fill(7))
+const TERMINAL_PROOF = bytesToBase64Url(new Uint8Array(74).fill(7))
 const SECRETS: ResponseVaultSecrets = {
   state: 'C'.repeat(43),
   nonce: 'D'.repeat(43),
@@ -62,7 +62,7 @@ const SECRETS: ResponseVaultSecrets = {
 installResponseVaultRegressionHooks()
 
 async function stagePrepared(): Promise<ResponseVaultAuthorization> {
-  const dpopKey = await createDPoPKeyManager()
+  const dpopKey = await createDPoPKeyManager('ES256')
   if (!dpopKey) throw new Error('test DPoP key is unavailable')
   return stageResponseVaultAuthorization(
     dpopKey,
@@ -183,7 +183,7 @@ describe('response-vault stored record validation', () => {
 
 describe('response-vault durable claim guards', () => {
   it('validates stage input, expected generation, and generated thumbprints', async () => {
-    const dpopKey = await createDPoPKeyManager()
+    const dpopKey = await createDPoPKeyManager('ES256')
     if (!dpopKey) throw new Error('test DPoP key is unavailable')
     await expect(
       stageResponseVaultAuthorization(

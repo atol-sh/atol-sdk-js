@@ -45,6 +45,7 @@ export abstract class ResponseVaultRelay extends ResponseVaultSettlement {
       throw new Error('response vault: relay binding is incomplete')
     }
     this.assertAuthorizationCurrent(authorization)
+    this.assertActiveProofKey(authorization)
     const endpoints = await this.endpointRegistry()
     this.assertAuthorizationCurrent(authorization)
     const proof = await authorization.dpopKey.signProof(

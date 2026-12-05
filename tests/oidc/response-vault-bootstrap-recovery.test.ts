@@ -54,6 +54,27 @@ function expectReleasedPreparedRecord(
 }
 
 describe('response-vault bootstrap recovery', () => {
+  it('preserves an unfinished ES256 authorization without resuming it under the default policy', async () => {
+    const captured = installFetchRouter((request) => {
+      if (request.url.endsWith('/bootstrap')) {
+        if (!request.body.attempt_capability) return bootstrapAttemptChallenge()
+        throw new TypeError('bootstrap response was lost')
+      }
+      const response = protocolStartResponse(request)
+      if (response) return response
+      throw new Error(`unexpected request: ${request.url}`)
+    })
+    await expect(newVault().beginInteractive()).rejects.toThrow()
+    const reference = activeReference()
+    expect(reference).toBeDefined()
+    const before = captured.length
+
+    await expect(newVault({ dpopAlgorithm: undefined }).beginInteractive()).rejects.toThrow()
+    expect(captured).toHaveLength(before)
+    expect(activeReference()).toBe(reference)
+    expect(await readAuthorizationRecord(reference!)).toMatchObject({ status: 'prepared' })
+  })
+
   it.each([
     ['browser cookie applied before the response was lost', 'lost'],
     ['browser cookie lost while the server was unavailable', 'unavailable'],
@@ -108,7 +129,7 @@ describe('response-vault bootstrap recovery', () => {
           /^[A-Za-z0-9_-]{43}$/,
         ),
         attempt_capability: expect.stringMatching(
-          /^[A-Za-z0-9_-]{78}$/,
+          /^[A-Za-z0-9_-]{99}$/,
         ),
       })
       expect(firstBootstrap.init.credentials).toBe('same-origin')

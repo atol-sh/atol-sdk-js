@@ -221,6 +221,7 @@ function idTokenWith(wrappedDEK?: string): string {
 
 function makeClient(deriveEncryptionKey = true, useRefreshTokens = false) {
   return createAtolBrowserAuth({
+    requireMLDSA87: false,
     issuer: ISSUER,
     clientId: CLIENT_ID,
     redirectUri: REDIRECT,

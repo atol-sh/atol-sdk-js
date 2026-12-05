@@ -167,7 +167,7 @@ describe('response-vault adversarial recovery', () => {
       throw new Error('test navigation owner is missing')
     }
     const stored = await readAuthorizationRecord(navigating.reference.id)
-    const replacement = await createDPoPKeyManager()
+    const replacement = await createDPoPKeyManager('ES256')
     if (!replacement) {
       throw new Error('test DPoP key creation failed')
     }

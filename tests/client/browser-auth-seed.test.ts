@@ -143,6 +143,7 @@ describe('seedTestSession security gate', () => {
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
+      requireMLDSA87: false,
       allowTestSessions: true,
     })
     expect(warn).toHaveBeenCalledTimes(1)
@@ -158,6 +159,7 @@ describe('seedTestSession when enabled', () => {
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
+      requireMLDSA87: false,
       allowTestSessions: true,
     })
   }
@@ -213,6 +215,7 @@ describe('seedTestSession when enabled', () => {
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
+      requireMLDSA87: false,
       allowTestSessions: true,
       useRefreshTokens: true,
     })
@@ -243,6 +246,7 @@ describe('seedTestSession when enabled', () => {
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
+      requireMLDSA87: false,
       allowTestSessions: true,
     })
     warn.mockClear() // drop the construction warn; assert only the seed warn
@@ -263,6 +267,7 @@ describe('initialTestSession (adopt during init)', () => {
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
+      requireMLDSA87: false,
       allowTestSessions: true,
       initialTestSession: seedTokens(),
     })
@@ -297,6 +302,7 @@ describe('initialTestSession (adopt during init)', () => {
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
+      requireMLDSA87: false,
       allowTestSessions: true,
       initialTestSession: seedTokens({ access_token: makeJWT({ sub: 'user-1' }) }),
     })

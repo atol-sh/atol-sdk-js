@@ -269,7 +269,7 @@ describe('release workflow', () => {
     expect(workflow).toContain(
       'actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131',
     )
-    expect(workflow.match(/node-version: "22\.23\.1"/g)).toHaveLength(2)
+    expect(workflow.match(/node-version: "24\.23\.0"/g)).toHaveLength(2)
     expect(workflow).not.toMatch(/uses:\s+[^@\s]+@v\d+\b/)
   })
 
@@ -422,7 +422,7 @@ describe('release workflow', () => {
     expect(workflow).toContain(
       'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a',
     )
-    expect(workflow).toContain('node-version: "22.23.1"')
+    expect(workflow).toContain('node-version: "24.23.0"')
     expect(workflow).toContain(
       'npm install --global --ignore-scripts --no-audit --no-fund npm@11.18.0',
     )

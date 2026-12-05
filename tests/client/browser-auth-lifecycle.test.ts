@@ -177,6 +177,7 @@ describe('createAtolBrowserAuth -- deriveEncryptionKey plumbing', () => {
         }),
     )
     const client = createAtolBrowserAuth({
+      requireMLDSA87: false,
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
@@ -205,6 +206,7 @@ describe('createAtolBrowserAuth -- deriveEncryptionKey plumbing', () => {
 
   it('appends derive_encryption_key=true to the login authorize request', async () => {
     const client = createAtolBrowserAuth({
+      requireMLDSA87: false,
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,
@@ -222,6 +224,7 @@ describe('createAtolBrowserAuth -- deriveEncryptionKey plumbing', () => {
     mockAuthorize.mockResolvedValue({ code: 'silent', state: 's', codeVerifier: 'v', nonce: 'nonce-v' })
     mockExchange.mockResolvedValue(tokenResponse({ refresh_token: undefined }))
     const client = createAtolBrowserAuth({
+      requireMLDSA87: false,
       issuer: ISSUER,
       clientId: CLIENT_ID,
       redirectUri: REDIRECT,

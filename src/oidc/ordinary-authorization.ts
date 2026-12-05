@@ -3,7 +3,7 @@
  */
 
 import type { UserManager } from 'oidc-client-ts'
-import { dpopKeyPair } from '../dpop/dpop'
+import { assertMLDSA87DPoPKey, dpopKeyPair } from '../dpop/dpop'
 import {
   assertCredentialGenerationSnapshot,
   type CredentialGenerationSnapshot,
@@ -105,7 +105,9 @@ export class OrdinaryBrowserAuthorization {
     const generation = start.credentialGeneration
     const intent = serializedOrdinaryAuthorizationIntent(start.intent)
     assertCredentialGenerationSnapshot(this.binding, generation)
-    const pending = await this.pendingRecord(generation, intent)
+    const pending = await this.pendingRecord(
+      generation, intent, start.requireMLDSA87DPoP,
+    )
     if (pending) {
       await ensureAuthorizationRequestState(
         this.manager,
@@ -130,6 +132,9 @@ export class OrdinaryBrowserAuthorization {
     const dpopKey = start.intent.dpopEnabled
       ? await start.createDPoPKey()
       : null
+    if (start.requireMLDSA87DPoP) {
+      assertMLDSA87DPoPKey(dpopKey ? dpopKeyPair(dpopKey) : null)
+    }
     if (start.intent.dpopRequired && !dpopKey) {
       throw new Error(
         'DPoP is required but WebCrypto could not create an authorization key',
@@ -254,7 +259,9 @@ export class OrdinaryBrowserAuthorization {
         created.stateId,
         created.stateStorage,
       )
-      const winner = await this.pendingRecord(generation, intent)
+      const winner = await this.pendingRecord(
+        generation, intent, start.requireMLDSA87DPoP,
+      )
       if (!winner) throw error
       await ensureAuthorizationRequestState(
         this.manager,
@@ -345,6 +352,7 @@ export class OrdinaryBrowserAuthorization {
   private async pendingRecord(
     generation: CredentialGenerationSnapshot,
     intent: string,
+    requireMLDSA87DPoP: boolean,
   ): Promise<OrdinaryAuthorizationRecord | null> {
     const record = await loadOrdinaryAuthorizationRecord(
       ordinaryAuthorizationSlotKey(
@@ -371,6 +379,7 @@ export class OrdinaryBrowserAuthorization {
       record.intent,
     )
     await assertOrdinaryAuthorizationRecordState(record)
+    if (await this.callbacks.retireObsoleteCustody(record)) return null
     if (record.intent !== intent) {
       const pending = parseOrdinaryAuthorizationIntent(record.intent)
       throw new OrdinaryAuthorizationIntentConflictError(
@@ -385,6 +394,7 @@ export class OrdinaryBrowserAuthorization {
       await this.callbacks.invalidateCurrent(generation)
       return null
     }
+    if (requireMLDSA87DPoP) assertMLDSA87DPoPKey(record.keys)
     const expected: OrdinaryAuthorizationPointer = {
       version: ORDINARY_AUTHORIZATION_POINTER_VERSION,
       stateId: record.stateId,

@@ -1,4 +1,4 @@
-import type { DPoPKeyManager } from '../dpop/dpop'
+import type { DPoPAlgorithm, DPoPKeyManager } from '../dpop/dpop'
 import type { TokenResponse } from './silent-renew'
 import { NetworkError } from './token-recovery'
 import type { CredentialGenerationSnapshot } from './credential-generation'
@@ -47,6 +47,7 @@ export const REJECTION_CLAIM_STATUSES = [
 ] as const satisfies readonly ResponseVaultAuthorizationStatus[]
 
 export interface ResponseVaultConfig extends ResponseVaultBinding {
+  dpopAlgorithm?: DPoPAlgorithm
   iframeTimeoutMs?: number
   operationTimeoutMs?: number
 }

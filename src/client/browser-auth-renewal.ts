@@ -1,8 +1,5 @@
 import { getTokenExpiry } from '../claims/claims'
-import {
-  createDPoPKeyManager,
-  type DPoPKeyManager,
-} from '../dpop/dpop'
+import type { DPoPKeyManager } from '../dpop/dpop'
 import {
   persistedLogoutGeneration,
   type CredentialGenerationSnapshot,
@@ -117,7 +114,8 @@ export function createBrowserAuthRenewalOperations(
       credentialGeneration: expectedGeneration,
       nonce: generateAuthorizationNonce(),
       state: authorizationState(undefined, expectedGeneration),
-      createDPoPKey: createDPoPKeyManager,
+      createDPoPKey: runtime.createDPoPKey,
+      requireMLDSA87DPoP: runtime.requireMLDSA87 && runtime.useDPoP,
     }
 
     let lastError: unknown

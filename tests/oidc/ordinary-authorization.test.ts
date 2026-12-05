@@ -54,8 +54,8 @@ const originalCrypto = globalThis.crypto
 const originalFetch = globalThis.fetch
 
 function terminalProof(rootExpiresAtMs: number): string {
-  const raw = new Uint8Array(58)
-  raw[0] = 1
+  const raw = new Uint8Array(74)
+  raw[0] = 2
   raw[1] = 1
   let deadline = BigInt(rootExpiresAtMs) * 1_000_000n
   for (let index = 25; index >= 18; index--) {
@@ -262,7 +262,8 @@ function start(
     credentialGeneration: generation,
     nonce: generateAuthorizationNonce(),
     state: authorizationState(returnTo, generation),
-    createDPoPKey: createDPoPKeyManager,
+    createDPoPKey: () => createDPoPKeyManager('ES256'),
+    requireMLDSA87DPoP: false,
   }
 }
 
@@ -289,6 +290,7 @@ function pointerValue(): Record<string, unknown> {
 
 function createPublicOrdinaryClient() {
   return createAtolBrowserAuth({
+    requireMLDSA87: false,
     issuer: ISSUER,
     clientId: CLIENT_ID,
     redirectUri: REDIRECT_URI,

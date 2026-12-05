@@ -1,6 +1,6 @@
 import type { User } from 'oidc-client-ts'
 import { extractKEKFromFragment } from '../crypto/encryption'
-import { createDPoPKeyManager } from '../dpop/dpop'
+import { assertMLDSA87VerificationSupport } from '../dpop/dpop'
 import {
   currentCredentialAuthority,
   credentialGenerationSnapshot,
@@ -130,15 +130,16 @@ export function createBrowserAuthLifecycleOperations(
       if (runtime.destroyed) {
         throw new Error('auth client has been destroyed')
       }
+      if (runtime.requireMLDSA87) await assertMLDSA87VerificationSupport()
       if (runtime.deriveEncryptionKey) {
         runtime.fragmentKEK = extractKEKFromFragment()
       }
-      if (runtime.useDPoP && !runtime.responseVault) {
-        const initializedDPoP = await createDPoPKeyManager()
+      if (runtime.useDPoP && (!runtime.responseVault || runtime.requireMLDSA87)) {
+        const initializedDPoP = await runtime.createDPoPKey()
         if (runtime.destroyed) {
           throw new Error('auth client has been destroyed')
         }
-        runtime.dpop = initializedDPoP
+        if (!runtime.responseVault) runtime.dpop = initializedDPoP
         if (!initializedDPoP && runtime.requireDPoP) {
           throw new Error(
             'DPoP is required but WebCrypto could not create a key',

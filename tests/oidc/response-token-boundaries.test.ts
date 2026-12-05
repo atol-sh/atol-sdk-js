@@ -29,8 +29,8 @@ const OPAQUE = 'A'.repeat(43)
 const REQUEST_URI = `urn:ietf:params:oauth:request_uri:${OPAQUE}`
 
 function terminalProof(kind: number, deadlineMs: number): string {
-  const raw = new Uint8Array(58)
-  raw[0] = 1
+  const raw = new Uint8Array(74)
+  raw[0] = 2
   raw[1] = kind
   let deadline = BigInt(deadlineMs) * 1_000_000n
   for (let index = 25; index >= 18; index--) {

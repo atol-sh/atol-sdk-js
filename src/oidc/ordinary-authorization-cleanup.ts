@@ -1,10 +1,14 @@
 import type { UserManager } from 'oidc-client-ts'
 import {
   assertCredentialGenerationSnapshot,
+  currentTabOwnerGeneration,
   type CredentialGenerationSnapshot,
 } from './credential-generation'
 import { removeAuthorizationRequestState } from './oidc'
+import { acquireOrdinaryAuthorizationCallbackLock } from './ordinary-authorization-lock'
+import { isLegacyOrdinaryAuthorizationRecord } from './ordinary-authorization-legacy-proof'
 import {
+  HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION,
   ordinaryAuthorizationPointerKey,
   ordinaryAuthorizationSlotKey,
   OrdinaryAuthorizationPendingError,
@@ -12,7 +16,7 @@ import {
   type OrdinaryAuthorizationRecord,
 } from './ordinary-authorization-model'
 import { cancelSubmittedOrdinaryAuthorization } from './ordinary-authorization-pre-navigation'
-import { settleOrdinaryAuthorization } from './ordinary-authorization-settlement'
+import { classifyLegacyOrdinaryAuthorization, settleOrdinaryAuthorization } from './ordinary-authorization-settlement'
 import {
   deleteOrdinaryAuthorizationRecordRevision,
   loadOrdinaryAuthorizationInventory,
@@ -118,6 +122,35 @@ export class OrdinaryAuthorizationCleanupController {
     await this.startAndFinishCleanup(rejecting)
   }
 
+  async retireObsoleteCustody(record: OrdinaryAuthorizationRecord, checkOwner = true): Promise<boolean> {
+    if (record.version !== HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION) return false
+    const lock = await acquireOrdinaryAuthorizationCallbackLock(record)
+    try {
+      if (checkOwner) {
+        assertCredentialGenerationSnapshot(this.binding, record.credentialGeneration)
+        const pointer = parseOrdinaryAuthorizationPointer(
+          ordinaryAuthorizationPointerStorage().getItem(this.storageKey),
+        )
+        if (pointer) this.assertExactPointer(record)
+      }
+      if (record.cleanupStarted) {
+        await this.finishCleanup(record)
+      } else if (record.parPhase === 'prepared') {
+        await this.cleanupPreparedRecordWithoutPointer(record)
+      } else if (record.parPhase === 'submitted') {
+        await this.rejectSubmittedAndCleanup(record)
+      } else if (isLegacyOrdinaryAuthorizationRecord(record)) {
+        await classifyLegacyOrdinaryAuthorization(record)
+        await this.startAndFinishCleanup(record)
+      } else {
+        await this.rejectAndCleanup(record)
+      }
+    } finally {
+      await lock.release()
+    }
+    return true
+  }
+
   private async rejectSubmittedAndCleanup(
     record: OrdinaryAuthorizationRecord,
   ): Promise<void> {
@@ -174,6 +207,7 @@ export class OrdinaryAuthorizationCleanupController {
       record.intent,
     )
     await assertOrdinaryAuthorizationRecordState(record)
+    if (await this.retireObsoleteCustody(record)) return
     if (record.cleanupStarted) {
       await this.finishCleanup(record)
     } else if (record.parPhase === 'admitted') {
@@ -200,6 +234,16 @@ export class OrdinaryAuthorizationCleanupController {
           new URL(this.binding.redirectUri).origin,
     )
     for (const record of matching) {
+      try {
+        if (await this.retireObsoleteCustody(record, false)) continue
+      } catch (error) {
+        // An independent tab can stay signed out while another owner keeps
+        // an indeterminate predecessor record for its exact retirement.
+        if (error instanceof OrdinaryAuthorizationPendingError &&
+            record.version === HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION &&
+            record.credentialGeneration.tabOwner !== currentTabOwnerGeneration(this.binding)) continue
+        throw error
+      }
       if (record.cleanupStarted) {
         await this.finishCleanup(record)
       } else if (record.parPhase === 'admitted') {

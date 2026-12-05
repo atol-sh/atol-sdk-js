@@ -10,6 +10,8 @@ import {
   it,
   vi,
 } from 'vitest'
+import { webcrypto } from 'node:crypto'
+import { createDPoPKeyManager } from '../../src/dpop/dpop'
 import {
   exchangeOrdinaryAuthorizationCode,
   stripOrdinaryAuthorizationResponseFromHistory,
@@ -25,6 +27,7 @@ const binding = {
   clientId: 'atol_kid_test',
   useDPoP: false,
   requireDPoP: false,
+  requireMLDSA87: false,
 }
 
 const callback = {
@@ -40,6 +43,21 @@ afterEach(() => {
 })
 
 describe('ordinary authorization-code transport', () => {
+  it('never sends a retained ES256 proof on a strict authorization exchange', async () => {
+    vi.stubGlobal('crypto', webcrypto)
+    const requests = vi.fn()
+    vi.stubGlobal('fetch', requests)
+    const legacyKey = await createDPoPKeyManager('ES256')
+    expect(legacyKey).not.toBeNull()
+    await expect(exchangeOrdinaryAuthorizationCode({
+      ...binding,
+      useDPoP: true,
+      requireDPoP: true,
+      requireMLDSA87: true,
+    }, callback, legacyKey)).rejects.toThrow('ML-DSA-87 is required for the authorization key')
+    expect(requests).not.toHaveBeenCalled()
+  })
+
   it('retains only the registered redirect query after callback claim', () => {
     window.history.replaceState(
       {},

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * verifyIdToken authenticates callback/renewal ID tokens against the IdP
- * JWKS. Runs in the Node environment so jose's Node build and
+ * JWKS. Runs in the Node environment so jose's WebCrypto and
  * Uint8Array share a realm (jsdom ships a second Uint8Array constructor
  * that breaks jose's instanceof checks).
  *
@@ -19,7 +19,6 @@ import {
   UnsecuredJWT,
   exportJWK,
   generateKeyPair,
-  type KeyLike,
 } from 'jose'
 
 const AUTHORITY = 'https://auth.atol.test'
@@ -40,12 +39,18 @@ vi.mock('jose', async (importOriginal) => {
 })
 
 import {
-  verifyAccessToken,
-  verifyIdToken,
+  verifyAccessToken as verifyAccessTokenWithPolicy,
+  verifyIdToken as verifyIdTokenWithPolicy,
   _resetDiscoveryCache,
 } from '../../src/verify/verify'
 
-let signingKey: KeyLike
+// This suite exercises claim and discovery checks against a legacy P-256 issuer.
+const verifyIdToken = (token: string, options: Parameters<typeof verifyIdTokenWithPolicy>[1]) =>
+  verifyIdTokenWithPolicy(token, { ...options, requireMLDSA87: false })
+const verifyAccessToken = (token: string, options: Parameters<typeof verifyAccessTokenWithPolicy>[1]) =>
+  verifyAccessTokenWithPolicy(token, { ...options, requireMLDSA87: false })
+
+let signingKey: CryptoKey
 
 async function makeKeys() {
   const { publicKey, privateKey } = await generateKeyPair('ES256', { extractable: true })
@@ -74,7 +79,7 @@ function stubDiscovery(overrides?: { ok?: boolean; status?: number; doc?: unknow
 async function signIdToken(overrides?: {
   issuer?: string
   audience?: string | string[]
-  key?: KeyLike
+  key?: CryptoKey
   kid?: string
   exp?: string | number
   nbf?: number
@@ -102,7 +107,7 @@ async function signIdToken(overrides?: {
 async function signAccessToken(overrides?: {
   issuer?: string
   audience?: string | string[]
-  key?: KeyLike
+  key?: CryptoKey
   exp?: string | number
   omitSub?: boolean
   typ?: string | null

@@ -23,9 +23,9 @@ export const OPAQUE_B = 'B'.repeat(43)
 export const OPAQUE_C = 'C'.repeat(43)
 export const OPAQUE_D = 'D'.repeat(43)
 export const BOOTSTRAP_TERMINAL_PROOF =
-  'oaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoQ'
+  'AgGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoQAAAAAAAAAAAAAAAAAAAAA'
 export const TERMINAL_PROOF =
-  'srKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysg'
+  'AgKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysgAAAAAAAAAAAAAAAAAAAAA'
 export const REQUEST_URI =
   `urn:ietf:params:oauth:request_uri:${OPAQUE_B}`
 export const DISCOVERY_URL =
@@ -48,6 +48,7 @@ export function newVault(
   overrides: Partial<ResponseVaultConfig> = {},
 ): ResponseVault {
   const vault = new ResponseVault({
+    dpopAlgorithm: 'ES256',
     issuer: ISSUER,
     clientId: 'example-spa',
     redirectUri: REDIRECT,
@@ -88,8 +89,8 @@ export function bootstrap(csrfToken: string): Response {
 
 export function bootstrapAttemptChallenge(): Response {
   const deadline = Date.now() + 59_000
-  const raw = Buffer.alloc(58, 0x5a)
-  raw[0] = 1
+  const raw = Buffer.alloc(74, 0x5a)
+  raw[0] = 2
   raw[1] = 3
   raw.writeBigUInt64BE(BigInt(deadline) * 1_000_000n, 18)
   return jsonResponse(

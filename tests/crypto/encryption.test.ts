@@ -252,3 +252,24 @@ describe("unwrapDEK without WebCrypto", () => {
     }
   })
 })
+
+describe('v2 DEK envelopes', () => {
+  const kek = '50QvBFKYGq8RdDG0p-hKmKiZQVcMBXhS9dxnz1zxYcs'
+  const wrapped = 'v2.AAECAwQFBgcICQoLgYLgI9BKMAbg2Mtk95_kTnqTWVb6-LGGNd3-R6E-6KLlGO3d8nptzE2M5lXr4k1F'
+  const expected = Uint8Array.from({ length: 32 }, (_, i) => i)
+
+  it('authenticates the independently generated server envelope', async () => {
+    await expect(unwrapDEK(kek, wrapped)).resolves.toEqual(expected)
+  })
+
+  it('rejects legacy key sizes and noncanonical encodings in v2', async () => {
+    await expect(unwrapDEK(toBase64(new Uint8Array(16)), wrapped)).rejects.toThrow(/invalid v2/)
+    await expect(unwrapDEK(kek, wrapped + '=')).rejects.toThrow(/invalid v2/)
+    await expect(unwrapDEK(kek, wrapped.slice(0, -1) + '\n')).rejects.toThrow(/invalid v2/)
+    await expect(unwrapDEK(kek, wrapped.slice(0, -1) + '+')).rejects.toThrow(/invalid v2/)
+  })
+
+  it('rejects removing the authenticated version prefix', async () => {
+    await expect(unwrapDEK(kek, wrapped.slice(3))).rejects.toBeDefined()
+  })
+})

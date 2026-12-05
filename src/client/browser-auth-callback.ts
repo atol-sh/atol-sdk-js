@@ -1,7 +1,7 @@
 import type { DPoPKeyManager } from '../dpop/dpop'
 import {
-  currentCredentialAuthority,
   credentialGenerationSnapshot,
+  persistedCredentialAuthority,
 } from '../oidc/credential-generation'
 import {
   readAuthorizationCodeResponseState,
@@ -47,13 +47,16 @@ export function createBrowserAuthCallbackOperations(
 
     const completionEpoch = runtime.credentialEpoch
     const completion = (async () => {
+      const callbackAuthority = persistedCredentialAuthority(
+        runtime.credentialGenerationBinding,
+      )
+      if (runtime.requireMLDSA87 && !callbackAuthority?.signedOut) {
+        await runtime.lifecycleOps.ensureRuntimeInitialized()
+      }
       let returnToApplied = false
       let preserveCallbackForRetry = false
       try {
-        const callbackAuthority = currentCredentialAuthority(
-          runtime.credentialGenerationBinding,
-        )
-        if (callbackAuthority.signedOut) {
+        if (callbackAuthority?.signedOut) {
           if (runtime.responseVault) {
             if (
               await runtime.lifecycleOps.settleSignedOutStartup(
@@ -63,7 +66,6 @@ export function createBrowserAuthCallbackOperations(
               throw new StaleCredentialTransactionError()
             }
           } else {
-            await runtime.lifecycleOps.ensureRuntimeInitialized()
             const callback =
               await readAuthorizationCodeResponseState(
                 runtime.manager,

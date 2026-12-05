@@ -3,21 +3,28 @@ import { restoreDPoPKeyManager } from '../dpop/dpop'
 import type { CredentialGenerationSnapshot } from './credential-generation'
 import type { AuthorizationCodeResponseState } from './oidc'
 import {
+  isLegacyOrdinaryAuthorizationRecord,
+  legacyOrdinaryAuthorizationProofDeadline,
+} from './ordinary-authorization-legacy-proof'
+import {
   AUTHORIZATION_CODE_LIFETIME_SECONDS,
   CANONICAL_NONCE,
   MAX_CEREMONY_LIFETIME_SECONDS,
   OIDC_CLIENT_STATE,
   ORDINARY_AUTHORIZATION_FORM_FIELDS,
   ORDINARY_AUTHORIZATION_PROTOCOL_VERSION,
+  HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION,
   ORDINARY_AUTHORIZATION_RECORD_VERSION,
-  REQUEST_URI_PREFIX,
-  authorizationCodeSHA256,
+  authorizationCodeCommitment,
+  isLegacyAuthorizationCodeCommitment,
   ordinaryAuthorizationSlotKey,
   parseOrdinaryAuthorizationIntent,
   sameCredentialGeneration,
   validCanonicalAttemptCapability,
   validCanonicalAuthorizationCode,
+  validAuthorizationCodeCommitment,
   validCanonicalSHA256,
+  validOrdinaryAuthorizationRequestURI,
   canonicalOrdinaryAuthorizationBinding,
   type OrdinaryAuthorizationBinding,
   type OrdinaryAuthorizationRecord,
@@ -40,6 +47,7 @@ export function canonicalOrdinaryAuthorizationForm(
     nonce: string
     codeChallenge: string
   },
+  historicalCustody = false,
 ): string {
   const parsed = new URL(authorizationURL)
   if (
@@ -82,9 +90,9 @@ export function canonicalOrdinaryAuthorizationForm(
     !validCanonicalSHA256(created.codeChallenge) ||
     values.get('code_challenge_method') !== 'S256' ||
     (values.has('atol_attempt_capability') &&
-      !validCanonicalAttemptCapability(
-        values.get('atol_attempt_capability'),
-      )) ||
+      (historicalCustody
+        ? legacyOrdinaryAuthorizationProofDeadline(values.get('atol_attempt_capability'), 2) === null
+        : !validCanonicalAttemptCapability(values.get('atol_attempt_capability')))) ||
     (values.has('dpop_jkt') &&
       !validCanonicalSHA256(values.get('dpop_jkt') as string))
   ) {
@@ -110,7 +118,8 @@ export function assertOrdinaryAuthorizationRecord(
     generation.tabOwner,
   )
   if (
-    record.version !== ORDINARY_AUTHORIZATION_RECORD_VERSION ||
+    (record.version !== ORDINARY_AUTHORIZATION_RECORD_VERSION &&
+      record.version !== HISTORICAL_ORDINARY_AUTHORIZATION_RECORD_VERSION) ||
     !Number.isSafeInteger(record.revision) ||
     record.revision <= 0 ||
     record.slotKey !== expectedSlot ||
@@ -174,7 +183,8 @@ export function assertOrdinaryAuthorizationRecord(
     (record.callbackCode !== null &&
       !validCanonicalAuthorizationCode(record.callbackCode)) ||
     (record.callbackCodeHash !== null &&
-      !validCanonicalSHA256(record.callbackCodeHash)) ||
+      !validAuthorizationCodeCommitment(record.callbackCodeHash) &&
+      !isLegacyAuthorizationCodeCommitment(record.callbackCodeHash)) ||
     typeof record.compensationRequired !== 'boolean' ||
     (record.compensationRequired && record.callbackCode === null) ||
     typeof record.rejectionRequired !== 'boolean' ||
@@ -190,8 +200,13 @@ export function assertOrdinaryAuthorizationRecord(
     throw new Error('ordinary browser authorization: custody binding mismatch')
   }
   const parameters = new URLSearchParams(record.form)
+  const historicalCustody = isLegacyOrdinaryAuthorizationRecord(record)
   const intentRecord = parseOrdinaryAuthorizationIntent(record.intent)
   if (
+    (record.version === ORDINARY_AUTHORIZATION_RECORD_VERSION &&
+      (historicalCustody || isLegacyAuthorizationCodeCommitment(record.callbackCodeHash))) ||
+    (historicalCustody && record.callbackCodeHash !== null &&
+      !isLegacyAuthorizationCodeCommitment(record.callbackCodeHash)) ||
     canonicalOrdinaryAuthorizationForm(
       `${record.authorizationEndpoint}?${record.form}`,
       binding,
@@ -200,6 +215,7 @@ export function assertOrdinaryAuthorizationRecord(
         nonce: parameters.get('nonce') ?? '',
         codeChallenge: parameters.get('code_challenge') ?? '',
       },
+      historicalCustody,
     ) !== record.form ||
     parameters.get('dpop_jkt') !== record.dpopJkt ||
     parameters.has('atol_attempt_capability') !==
@@ -222,20 +238,8 @@ export function assertOrdinaryAuthorizationRecord(
       record.rootExpiresAt as string,
     )
     if (
-      !record.requestUri.startsWith(REQUEST_URI_PREFIX) ||
-      !validCanonicalSHA256(
-        record.requestUri.slice(REQUEST_URI_PREFIX.length),
-      ) ||
-      !validOrdinaryAuthorizationTerminalProof(
-        record.terminalProof,
-        record.rootExpiresAt as string,
-      ) ||
-      ordinaryAuthorizationAttemptCapabilityDeadline(
-        parameters.get('atol_attempt_capability'),
-      ) !==
-        rfc3339NanoNanoseconds(
-          record.rootExpiresAt as string,
-        ) ||
+      !validOrdinaryAuthorizationRequestURI(record.requestUri, historicalCustody) ||
+      !storedOrdinaryAuthorizationProofsMatch(record, parameters, historicalCustody) ||
       parsedDeadline !== record.rootExpiresAtMs ||
       Math.min(
         (record.attemptExpiresAtMs as number) +
@@ -248,6 +252,23 @@ export function assertOrdinaryAuthorizationRecord(
       )
     }
   }
+}
+
+function storedOrdinaryAuthorizationProofsMatch(
+  record: OrdinaryAuthorizationRecord,
+  parameters: URLSearchParams,
+  historicalCustody: boolean,
+): boolean {
+  const rootExpiresAt = record.rootExpiresAt as string
+  const deadline = rfc3339NanoNanoseconds(rootExpiresAt)
+  const attempt = parameters.get('atol_attempt_capability')
+  if (historicalCustody) {
+    return deadline !== null &&
+      legacyOrdinaryAuthorizationProofDeadline(attempt, 2) === deadline &&
+      legacyOrdinaryAuthorizationProofDeadline(record.terminalProof, 1) === deadline
+  }
+  return validOrdinaryAuthorizationTerminalProof(record.terminalProof, rootExpiresAt) &&
+    ordinaryAuthorizationAttemptCapabilityDeadline(attempt) === deadline
 }
 
 export async function assertOrdinaryAuthorizationRecordState(
@@ -346,6 +367,17 @@ export async function assertOrdinaryAuthorizationRecordState(
       'ordinary browser authorization: stored application state mismatch',
     )
   }
+  if (record.callbackCode !== null) {
+    const commitment = isLegacyAuthorizationCodeCommitment(record.callbackCodeHash)
+      ? bytesToBase64Url(new Uint8Array(await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(record.callbackCode),
+        )))
+      : await authorizationCodeCommitment(record.callbackCode)
+    if (commitment !== record.callbackCodeHash) {
+      throw new Error('ordinary browser authorization: stored callback code commitment mismatch')
+    }
+  }
 }
 
 export function assertOrdinaryAuthorizationCallbackMatches(
@@ -415,7 +447,7 @@ const ORDINARY_AUTHORIZATION_RECORD_MEMBERS = [
 ] as const
 
 /**
- * Positive full-v2 envelope classifier used by terminal reconciliation.
+ * Exact custody envelope classifier used by terminal reconciliation.
  * It verifies every binding except DPoP key usability so a corrupt key can
  * still authorize only exact server-side rejection.
  */
@@ -470,15 +502,6 @@ export async function classifyOrdinaryAuthorizationRecordEnvelope(
   })
   assertOrdinaryAuthorizationRecord(record, binding, generation, record.intent)
   await assertOrdinaryAuthorizationRecordState(record)
-  if (
-    record.callbackCode !== null &&
-    (await authorizationCodeSHA256(record.callbackCode)) !==
-      record.callbackCodeHash
-  ) {
-    throw new Error(
-      'ordinary browser authorization: unrecognized custody record',
-    )
-  }
   if (record.keys !== null) {
     if (
       typeof record.keys !== 'object' ||
@@ -497,7 +520,8 @@ export async function classifyOrdinaryAuthorizationRecordEnvelope(
 }
 
 /**
- * Full classifier used before a record may supply credential authority.
+ * Checks custody integrity, including its DPoP key. Code issuance separately
+ * requires a current callback code commitment.
  */
 export async function classifyOrdinaryAuthorizationRecord(
   value: unknown,

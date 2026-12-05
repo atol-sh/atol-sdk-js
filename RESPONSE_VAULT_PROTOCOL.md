@@ -30,6 +30,12 @@ Enabling the SDK option does not add server support. The issuer and the
 client-origin service MUST implement the same v1 contract for the registered
 client.
 
+The CNSA wire generation uses opaque terminal proofs and attempt capabilities
+with a version-2 byte, a 48-byte HMAC-SHA384 tag, and 99 unpadded base64url
+characters. Drain active browser authorization transactions and update issuers
+and SDK consumers together. Outer response-vault endpoint envelopes retain
+their protocol version.
+
 The registration and SDK configuration have these requirements:
 
 - `issuer` is an HTTPS origin. HTTP is accepted only for loopback development,
@@ -41,8 +47,9 @@ The registration and SDK configuration have these requirements:
 - `clientId` and `audience` are non-empty registered values.
 - `scopes` is a canonical, space-delimited list with no duplicates and MUST
   contain `openid`.
-- DPoP is mandatory. Every authorization uses a fresh, non-extractable P-256
-  key.
+- DPoP is mandatory. Every authorization uses a fresh, non-extractable
+  ML-DSA-87 key by default. For a legacy issuer, the client can explicitly
+  select the compatibility policy with `requireMLDSA87: false` and ES256.
 - `deriveEncryptionKey` is unsupported because fragment delivery is
   incompatible with a parameter-free callback.
 

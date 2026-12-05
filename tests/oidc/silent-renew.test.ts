@@ -62,26 +62,29 @@ describe('silent admitted authorization iframe', () => {
     expect(DEFAULT_SILENT_RENEW_RETRY_COUNT).toBe(3)
   })
 
-  it('navigates the exact admitted URL without constructing raw parameters', async () => {
-    const pending = silentAuthorizeURL(BASE_OPTIONS)
-    const iframe = currentIframe()
-    expect(iframe.src).toBe(AUTHORIZATION_URL)
-    expect(Array.from(new URL(iframe.src).searchParams.keys())).toEqual([
-      'client_id',
-      'request_uri',
-    ])
-    expect(iframe.referrerPolicy).toBe('no-referrer')
+  it.each([AUTHORIZATION_URL, `${AUTHORIZATION_URL}${'A'.repeat(21)}`])(
+    'navigates the exact admitted URL without constructing raw parameters (%s)',
+    async (admittedAuthorizationUrl) => {
+      const pending = silentAuthorizeURL({ ...BASE_OPTIONS, admittedAuthorizationUrl })
+      const iframe = currentIframe()
+      expect(iframe.src).toBe(admittedAuthorizationUrl)
+      expect(Array.from(new URL(iframe.src).searchParams.keys())).toEqual([
+        'client_id',
+        'request_uri',
+      ])
+      expect(iframe.referrerPolicy).toBe('no-referrer')
 
-    postAuthorizationResponse(iframe, AUTHORITY, {
-      code: 'authorization-code',
-      state: 'state-value',
-    })
-    await expect(pending).resolves.toEqual({
-      code: 'authorization-code',
-      state: 'state-value',
-    })
-    expect(iframe.parentNode).toBeNull()
-  })
+      postAuthorizationResponse(iframe, AUTHORITY, {
+        code: 'authorization-code',
+        state: 'state-value',
+      })
+      await expect(pending).resolves.toEqual({
+        code: 'authorization-code',
+        state: 'state-value',
+      })
+      expect(iframe.parentNode).toBeNull()
+    },
+  )
 
   it.each([
     [

@@ -54,13 +54,21 @@ export interface AtolBrowserAuthConfig {
   responseVault?: boolean
   /**
    * Request DPoP-bound tokens (RFC 9449). `true` (or `{ required: true }`)
-   * generates a per-tab non-exportable ES256 keypair on init and attaches a
-   * proof to every token-endpoint call. `{ required: true }` also makes key
-   * creation failure fatal; boolean `true` retains a Bearer fallback where
-   * WebCrypto is unavailable. `false` (default) uses Bearer for ordinary
-   * clients. Response-vault mode always requires DPoP and rejects `false`.
+   * generates a per-tab non-exportable proof keypair and attaches a
+   * proof to every token-endpoint call. The default signature policy
+   * requires ML-DSA-87 and treats key creation failure as fatal. Explicit
+   * legacy mode uses ES256 and `{ required: true }` makes key creation
+   * failure fatal there. `false` (default) uses Bearer for ordinary clients.
+   * Response-vault mode always requires DPoP and rejects `false`.
    */
   dpop?: DPoPConfig
+  /**
+   * Defaults to true. Require RFC 9964 ML-DSA-87 signatures on ID and
+   * access tokens, and non-exportable WebCrypto ML-DSA-87 proof keys when
+   * DPoP is enabled. Unsupported crypto terminates authentication. Set
+   * explicitly to false only for legacy issuer and browser compatibility.
+   */
+  requireMLDSA87?: boolean
   /**
    * Silent renewal strategy. Default (false): hidden-iframe silent
    * authentication against the IdP session cookie (prompt=none) - no
@@ -116,7 +124,8 @@ export interface AtolBrowserAuthConfig {
    * in-memory storage is that persisted tokens are unreadable after an XSS,
    * and this flag must not reopen that surface. When enabled, the client logs
    * a one-time `console.warn` at construction as a guard against accidental
-   * production enablement.
+   * production enablement. Synthetic tests must explicitly configure
+   * `requireMLDSA87: false`.
    */
   allowTestSessions?: boolean
   /**
