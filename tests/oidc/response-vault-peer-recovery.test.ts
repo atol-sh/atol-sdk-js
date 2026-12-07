@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import {
+  credentialGenerationForLogin,
   credentialGenerationSnapshot,
   rotateLogoutGeneration,
   rotateTabOwnerGeneration,
@@ -57,7 +58,7 @@ async function navigateThenChangeTab(expired: boolean) {
   return navigating
 }
 
-async function strandBeforePAR(stage: 'before challenge' | 'after challenge' | 'PAR response') {
+async function strandBeforePAR(stage: 'before challenge' | 'after challenge' | 'PAR response', mode: 'interactive' | 'iframe' = 'interactive') {
   installFetchRouter((request) => {
     if (
       stage === 'before challenge' && request.url === bootstrapURL ||
@@ -71,7 +72,7 @@ async function strandBeforePAR(stage: 'before challenge' | 'after challenge' | '
     if (protocol) return protocol
     throw new Error('unexpected response-vault request')
   })
-  await expect(start(newVault())).rejects.toThrow()
+  await expect(start(newVault(), mode)).rejects.toThrow()
   const slots = await readAuthorizationSlots()
   expect(slots).toHaveLength(1)
   const stored = await readAuthorizationRecord(String(slots[0].referenceId))
@@ -82,6 +83,54 @@ async function strandBeforePAR(stage: 'before challenge' | 'after challenge' | '
 }
 
 describe('response-vault expired peer recovery', () => {
+  it.each(['before challenge', 'after challenge'] as const)(
+    'recovers only an unissued expired iframe after logout at %s', async (stage) => {
+      const stored = await strandBeforePAR(stage, 'iframe')
+      rotateLogoutGeneration(BINDING)
+      credentialGenerationForLogin(BINDING)
+      const requests = installFetchRouter((request) => {
+        if (request.url === bootstrapURL && request.body.mode === 'terminal_only') {
+          return jsonResponse({ error: 'authorization_terminal' }, 410)
+        }
+        const response = protocolStartResponse(request)
+        if (response) return response
+        throw new Error('unexpected request')
+      })
+      if (stage === 'after challenge') {
+        await expect(start(newVault())).rejects.toThrow()
+        expect(requests).toHaveLength(0)
+        await expect(readAuthorizationRecord(String(stored.id))).resolves.toEqual(stored)
+        return
+      }
+      const replacement = await start(newVault())
+      expect(requests[1]).toMatchObject({ url: bootstrapURL, body: {
+        mode: 'terminal_only', tab_secret: stored.tabSecret,
+        cancellation_secret: stored.cancellationSecret,
+        par_idempotency_key: stored.parIdempotencyKey,
+      }})
+      await expect(readAuthorizationRecord(String(stored.id))).resolves.toBeUndefined()
+      await releaseResponseVaultExecution(replacement)
+    },
+  )
+
+  it('retains an expired unissued iframe when terminal settlement is refused', async () => {
+    const stored = await strandBeforePAR('before challenge', 'iframe')
+    rotateLogoutGeneration(BINDING)
+    credentialGenerationForLogin(BINDING)
+    const requests = installFetchRouter((request) => {
+      if (request.body.mode === 'terminal_only') {
+        return jsonResponse({ error: 'authorization_nonterminal' }, 409)
+      }
+      const response = protocolStartResponse(request)
+      if (response) return response
+      throw new Error('unexpected request')
+    })
+
+    await expect(start(newVault())).rejects.toThrow()
+    expect(requests.map(({ body }) => body.mode)).toEqual(['create', 'terminal_only'])
+    await expect(readAuthorizationRecord(String(stored.id))).resolves.toEqual(stored)
+  })
+
   it('probes with exact terminal authority and releases peer custody before new admission', async () => {
     const probe = vi.fn(async () => jsonResponse({ error: 'authorization_terminal' }, 410))
     routeTerminalProbe(probe)

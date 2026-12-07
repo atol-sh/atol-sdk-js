@@ -25,8 +25,9 @@ type StartableVault = {
 
 export function start(
   vault: ResponseVault,
+  mode: 'interactive' | 'iframe' = 'interactive',
 ): Promise<ResponseVaultAuthorization> {
-  return (vault as unknown as StartableVault).start('interactive', {})
+  return (vault as unknown as StartableVault).start(mode, {})
 }
 
 export function pushedResponse(

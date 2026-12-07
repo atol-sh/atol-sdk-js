@@ -441,8 +441,7 @@ export abstract class ResponseVaultCustodyLayer extends ResponseVaultRejection {
     ) {
       if (
         bindingMatches &&
-        isExpiredPeerRecoveryCandidate(authorization) &&
-        authorization.credentialGeneration.logout === currentGeneration.logout &&
+        isExpiredPeerRecoveryCandidate(authorization, currentGeneration.logout) &&
         abandonedCleanupError === undefined
       ) {
         const recovered = await recoverExpiredPeerAuthorization(

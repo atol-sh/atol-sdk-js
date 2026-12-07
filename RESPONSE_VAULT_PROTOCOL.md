@@ -651,6 +651,13 @@ check for a linked transaction. Once PAR is durably bound, the issuer
 transaction is probed with its own signed terminal authority. The SDK clears
 neither live nor uncertain state and never acquires a peer grant.
 
+An interrupted iframe can leave an expired `prepared` record after a
+browser upgrade. If it has no attempt capability, bootstrap proof or
+transaction ID, only the challenge request could have been sent. A new
+active logout generation with the exact registration may settle this record
+through the same locked bootstrap terminal probe. Both the probe and the
+final revision check must succeed before the new browser releases the slot.
+
 Two independent, random 32-byte generations fence asynchronous work:
 
 - the credential-authority generation is origin-wide for an exact issuer,

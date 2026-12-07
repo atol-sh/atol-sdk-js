@@ -34,11 +34,23 @@ function isRejectionCustody(status: ResponseVaultCustody['status']): boolean {
   return status === 'rejecting' || status === 'reject_retry' || status === 'reject_blocked'
 }
 
-export function isExpiredPeerRecoveryCandidate(custody: ResponseVaultCustody): boolean {
+// A challenge-free request cannot create server authority. The client persists
+// its attempt capability before sending any bootstrap request that can commit.
+function isUnissuedIframe(custody: ResponseVaultCustody | ResponseVaultRecord): boolean {
+  return 'mode' in custody && custody.mode === 'iframe' &&
+    custody.status === 'prepared' && custody.bootstrapAttemptCapability === undefined &&
+    custody.bootstrapTerminalProof === undefined && custody.transactionId === undefined
+}
+
+export function isExpiredPeerRecoveryCandidate(
+  custody: ResponseVaultCustody,
+  logoutGeneration: string,
+): boolean {
+  if (custody.expiresAt > Date.now()) return false
+  if (isUnissuedIframe(custody)) return true
   const mode = 'dpopKey' in custody ? custody.mode : custody.sourceMode
-  return custody.expiresAt <= Date.now() && (
-    mode === 'interactive' || isRejectionCustody(custody.status)
-  )
+  return custody.credentialGeneration.logout === logoutGeneration &&
+    (mode === 'interactive' || isRejectionCustody(custody.status))
 }
 
 async function checkExpiredPeerCustody(
@@ -62,9 +74,8 @@ async function checkExpiredPeerCustody(
   if (
     authority.signedOut ||
     authority.generation !== requester.logout ||
-    expected.credentialGeneration.logout !== requester.logout ||
+    !isExpiredPeerRecoveryCandidate(expected, requester.logout) ||
     expected.credentialGeneration.tabOwner === requester.tabOwner ||
-    expected.expiresAt > now ||
     !validSlotRecord(slot, key) ||
     slot.referenceId !== expected.reference.id ||
     slot.expiresAt !== expected.expiresAt
@@ -87,7 +98,9 @@ async function checkExpiredPeerCustody(
     const record = stored as ResponseVaultRecord | undefined
     assertRecordBinding(record, expected.reference, binding, now, false, true)
     validatePeer(record)
-    if (record.mode !== 'interactive') throw new ResponseVaultExecutionBusyError()
+    if (!isUnissuedIframe(record) && (
+      record.mode !== 'interactive' || record.credentialGeneration.logout !== requester.logout
+    )) throw new ResponseVaultExecutionBusyError()
     return {
       kind: record.status === 'par_pending' ? 'par' : 'bootstrap',
       authority: {
