@@ -381,8 +381,9 @@ export async function responseVaultCustodyReleased(
 export async function loadResponseVaultCompensations(
   binding: ResponseVaultBinding,
   lifecycleEpoch: number,
+  retireLegacy?: (record: unknown) => Promise<boolean>,
 ): Promise<ResponseVaultCancellationBatch> {
-  return loadResponseVaultCancellationRecords(binding, lifecycleEpoch, false)
+  return loadResponseVaultCancellationRecords(binding, lifecycleEpoch, false, 'exact', false, retireLegacy)
 }
 
 /**
@@ -405,6 +406,7 @@ export async function loadResponseVaultLifecycleCancellations(
 export async function loadResponseVaultTerminalProbes(
   binding: ResponseVaultBinding,
   lifecycleEpoch: number,
+  retireLegacy?: (record: unknown) => Promise<boolean>,
 ): Promise<ResponseVaultCancellationBatch> {
   return loadResponseVaultCancellationRecords(
     binding,
@@ -412,6 +414,7 @@ export async function loadResponseVaultTerminalProbes(
     true,
     'exact',
     true,
+    retireLegacy,
   )
 }
 
@@ -421,6 +424,7 @@ async function loadResponseVaultCancellationRecords(
   includePublished: boolean,
   scope: 'exact' | 'application' = 'exact',
   onlyPublished = false,
+  retireLegacy?: (record: unknown) => Promise<boolean>,
 ): Promise<ResponseVaultCancellationBatch> {
   if (!validResponseVaultBinding(binding)) {
     throw new Error('response vault: invalid compensation binding')
@@ -484,6 +488,7 @@ async function loadResponseVaultCancellationRecords(
   const errors: unknown[] = []
   for (const value of candidates) {
     try {
+      if (retireLegacy && await retireLegacy(value)) continue
       const record = value as MutableResponseVaultCancellationRecord
       const storedBinding = recordBinding(record)
       const reference = {

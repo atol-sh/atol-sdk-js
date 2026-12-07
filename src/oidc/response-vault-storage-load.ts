@@ -249,6 +249,7 @@ export async function loadActiveResponseVaultAuthorizationForRejection(
 export async function loadActiveResponseVaultCustody(
   binding: ResponseVaultBinding,
   lifecycleEpoch: number,
+  retireLegacy?: (record: unknown) => Promise<boolean>,
 ): Promise<ResponseVaultActiveCustody> {
   if (!validResponseVaultBinding(binding)) {
     throw new Error('response vault: invalid authorization binding')
@@ -278,6 +279,10 @@ export async function loadActiveResponseVaultCustody(
     clientOrigin(storedBinding) !== clientOrigin(binding)
   ) {
     throw new Error('response vault: active authorization slot is corrupt')
+  }
+
+  if (retireLegacy && await retireLegacy(record)) {
+    return loadActiveResponseVaultCustody(binding, lifecycleEpoch)
   }
 
   let grantError: unknown

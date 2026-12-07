@@ -29,6 +29,7 @@ import {
   releaseExecutionLockIfHeld,
   responseVaultExecutionLockHeld,
 } from './response-vault-storage-lock'
+import { retireLegacyTransaction } from './response-vault-storage-legacy-terminal'
 import { ResponseVaultTransport } from './response-vault-transport'
 import {
   isAuthenticatedNonterminalResponse,
@@ -39,6 +40,10 @@ import {
 import { OAuthProtocolError } from './token-recovery'
 
 export abstract class ResponseVaultRejection extends ResponseVaultTransport {
+  protected readonly retireLegacy = (record: unknown): Promise<boolean> => {
+    return retireLegacyTransaction(this.config, record, authority => this.probeTerminalStatus(authority))
+  }
+
   protected async rejectAuthorization(
     initial: ResponseVaultCustody,
   ): Promise<void> {
@@ -90,7 +95,7 @@ export abstract class ResponseVaultRejection extends ResponseVaultTransport {
   }
 
   protected async probeTerminalStatus(
-    cancellation: ResponseVaultCancellation,
+    cancellation: Pick<ResponseVaultCancellation, 'binding' | 'transactionId' | 'tabSecret' | 'cancellationSecret' | 'terminalProof'>,
   ): Promise<'terminal' | 'nonterminal'> {
     const response = await this.postJSON(
       `${this.clientOrigin}${REJECT_PATH}`,

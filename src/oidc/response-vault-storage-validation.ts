@@ -1,4 +1,6 @@
-import { base64ToBytes, bytesToBase64Url } from '../crypto/base64url'
+import { bytesToBase64Url } from '../crypto/base64url'
+import { legacyTerminalProofDeadline, validResponseVaultTerminalProof } from './terminal-proof-format'
+export { validResponseVaultTerminalProof } from './terminal-proof-format'
 import { restoreDPoPKeyManager } from '../dpop/dpop'
 import { isCredentialGeneration } from './credential-generation'
 import type { CredentialGenerationSnapshot } from './credential-generation'
@@ -11,8 +13,6 @@ import {
   RESPONSE_VAULT_REQUEST_URI_PREFIX as REQUEST_URI_PREFIX,
   RESPONSE_VAULT_SLOT_MEMBERS,
   RESPONSE_VAULT_STATUS_SCHEMA,
-  RESPONSE_VAULT_TERMINAL_PROOF_BYTES as TERMINAL_PROOF_BYTES,
-  RESPONSE_VAULT_TERMINAL_PROOF_LENGTH as TERMINAL_PROOF_LENGTH,
   RESPONSE_VAULT_TERMINAL_ERROR_CODES as TERMINAL_ERROR_CODES,
   hasExactCancellationMembers,
   hasOnlyOwnMembers,
@@ -135,22 +135,6 @@ export function validRequestURI(value: string): boolean {
     value.startsWith(REQUEST_URI_PREFIX) &&
     CANONICAL_OPAQUE.test(value.slice(REQUEST_URI_PREFIX.length))
   )
-}
-
-export function validResponseVaultTerminalProof(
-  value: unknown,
-): value is string {
-  if (typeof value !== 'string' || value.length !== TERMINAL_PROOF_LENGTH) {
-    return false
-  }
-  try {
-    const raw = base64ToBytes(value)
-    return (
-      raw.length === TERMINAL_PROOF_BYTES && bytesToBase64Url(raw) === value
-    )
-  } catch {
-    return false
-  }
 }
 
 export function validSettlement(
@@ -445,6 +429,23 @@ export function validCancellationAuthority(
   now: number,
   allowExpired = false,
 ): value is MutableResponseVaultCancellationRecord {
+  return validStoredCancellationAuthority(value, now, allowExpired, false)
+}
+
+/** For read-only retirement of a predecessor transaction. Never grant custody. */
+export function validLegacyTerminalCustody(
+  value: unknown,
+  now: number,
+): value is MutableResponseVaultCancellationRecord {
+  return validStoredCancellationAuthority(value, now, true, true) && validNavigationLease(value)
+}
+
+function validStoredCancellationAuthority(
+  value: unknown,
+  now: number,
+  allowExpired: boolean,
+  legacy: boolean,
+): value is MutableResponseVaultCancellationRecord {
   if (!value || typeof value !== 'object') return false
   const record = value as Partial<MutableResponseVaultCancellationRecord>
   const binding = {
@@ -488,9 +489,12 @@ export function validCancellationAuthority(
     CANONICAL_OPAQUE.test(record.tabSecret) &&
     typeof record.cancellationSecret === 'string' &&
     CANONICAL_OPAQUE.test(record.cancellationSecret) &&
-    validResponseVaultTerminalProof(record.bootstrapAttemptCapability) &&
     record.bootstrapTerminalProof === undefined &&
-    validResponseVaultTerminalProof(record.terminalProof) &&
+    (legacy
+      ? legacyTerminalProofDeadline(record.bootstrapAttemptCapability, 3) !== null &&
+        legacyTerminalProofDeadline(record.terminalProof, 2) !== null
+      : validResponseVaultTerminalProof(record.bootstrapAttemptCapability) &&
+        validResponseVaultTerminalProof(record.terminalProof)) &&
     Number.isSafeInteger(record.expiresAt) &&
     (allowExpired || (record.expiresAt as number) > now) &&
     validExecutionLease(record as MutableResponseVaultCancellationRecord)

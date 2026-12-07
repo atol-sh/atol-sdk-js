@@ -658,6 +658,14 @@ active logout generation with the exact registration may settle this record
 through the same locked bootstrap terminal probe. Both the probe and the
 final revision check must succeed before the new browser releases the slot.
 
+An expired predecessor transaction with a stored v1 creation capability and
+v1 transaction proof can be retired through `/reject` in `terminal_only`
+mode. This applies to the active slot and retained compensation inventory.
+The SDK checks the exact registration, record revision, local authority and
+slot ownership across the authenticated issuer probe. A verified terminal
+response releases that record. A live, ambiguous or concurrently changed
+record stays in custody.
+
 Two independent, random 32-byte generations fence asynchronous work:
 
 - the credential-authority generation is origin-wide for an exact issuer,

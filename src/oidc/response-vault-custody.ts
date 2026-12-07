@@ -239,6 +239,7 @@ export abstract class ResponseVaultCustodyLayer extends ResponseVaultRejection {
     const batch = await loadResponseVaultCompensations(
       this.config,
       lifecycleEpoch,
+      this.retireLegacy,
     )
     const cleanupErrors = [...batch.errors]
     let compensationBatchSucceeded = batch.errors.length === 0
@@ -296,6 +297,7 @@ export abstract class ResponseVaultCustodyLayer extends ResponseVaultRejection {
     const probes = await loadResponseVaultTerminalProbes(
       this.config,
       lifecycleEpoch,
+      this.retireLegacy,
     )
     cleanupErrors.push(...probes.errors)
     let probeBatchSucceeded = probes.errors.length === 0
@@ -375,6 +377,7 @@ export abstract class ResponseVaultCustodyLayer extends ResponseVaultRejection {
     const active = await loadActiveResponseVaultCustody(
       this.config,
       lifecycleEpoch,
+      this.retireLegacy,
     )
     const authorization = active.custody
     let abandonedCleanupError: unknown
