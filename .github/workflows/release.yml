@@ -222,7 +222,12 @@ jobs:
           }
 
           let integrity = packedIntegrity;
-          if (entry.version === "0.5.0") {
+          const pinnedArchiveSHA384 = new Map([
+            ["0.5.0", "ad8bf3a92757c30d403c853043768e7d70822abef52bb98ec22c449d67dd259dade16aeb345c2766798aa9bea621cf04"],
+            ["0.5.1", "f6f0f2740c24581b6d756ef86fce3639233147ccd74024b03c74832e2ced6e799ccc4d394b9ac186704da7aace700fbe"],
+          ]);
+          const expected = pinnedArchiveSHA384.get(entry.version);
+          if (expected !== undefined) {
             // Preserve Atol's qualified CNSA release bytes across runner zlib
             // versions. Normalize only the gzip wrapper and check the final pin.
             const image = "python:3.14.9-slim-bookworm@sha256:945c2676dc2b18e0c1f16879244122c57c0ffede60006bf3df159c507a31bcae";
@@ -243,7 +248,6 @@ jobs:
             if (normalized.error || normalized.status !== 0) {
               throw new Error("CNSA gzip normalization failed");
             }
-            const expected = "ad8bf3a92757c30d403c853043768e7d70822abef52bb98ec22c449d67dd259dade16aeb345c2766798aa9bea621cf04";
             if (createHash("sha384").update(normalized.stdout).digest("hex") !== expected ||
                 !gunzipSync(archive, { maxOutputLength: 16 * 1024 * 1024 }).equals(
                   gunzipSync(normalized.stdout, { maxOutputLength: 16 * 1024 * 1024 }),

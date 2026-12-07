@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-07
+
+### Fixed
+
+- An interrupted Console iframe that received only a bootstrap challenge can
+  settle under a new browser generation after expiry. The SDK verifies the
+  issuer's terminal response before releasing the prior attempt.
+- The Console can retire expired transactions carrying a predecessor v1
+  terminal proof, including retained post-publication cleanup records. New
+  sign-ins continue to require the current proof format.
+
+## [0.5.0] - 2026-12-05
+
 ### Changed
 
 - Core SDK 0.5 requires Node 22.12 or newer. The package uses JOSE 6 for
